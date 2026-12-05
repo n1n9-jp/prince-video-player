@@ -188,10 +188,6 @@
   max-width: 100%;
 }
 
-.library-target-none {
-  color: var(--ink-soft);
-}
-
 .library-more {
   display: flex;
   justify-content: center;

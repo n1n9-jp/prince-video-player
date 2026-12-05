@@ -16,7 +16,6 @@ type Props = {
   watchCounts: Record<string, number>;
   videoTags: Record<string, VideoTagging>;
   onSelectPlaylist: (id: string) => void;
-  onOpenPlaylistTab: () => void;
   onPlay: (video: Video) => void;
   onAddToPlaylist: (videoId: string) => void;
   onRemoveFromLibrary: (videoId: string) => void;
@@ -34,7 +33,6 @@ export function LibraryPanel({
   watchCounts,
   videoTags,
   onSelectPlaylist,
-  onOpenPlaylistTab,
   onPlay,
   onAddToPlaylist,
   onRemoveFromLibrary,
@@ -106,37 +104,25 @@ export function LibraryPanel({
       </header>
       <div className="library-filters">
         <div className="library-target">
-          {playlists.length === 0 ? (
-            <>
-              <span className="library-target-label">追加先</span>
-              <span className="library-target-none">プレイリストがありません</span>
-              <button type="button" className="btn-text" onClick={onOpenPlaylistTab}>
-                プレイリストのタブへ
-              </button>
-            </>
-          ) : (
-            <>
-              <label htmlFor="library-target-select" className="library-target-label">
-                追加先
-              </label>
-              <select
-                id="library-target-select"
-                value={hasTarget ? (activePlaylistId ?? "") : ""}
-                onChange={(event) => onSelectPlaylist(event.target.value)}
-              >
-                {hasTarget ? null : (
-                  <option value="" disabled>
-                    選んでください
-                  </option>
-                )}
-                {playlists.map((playlist) => (
-                  <option key={playlist.id} value={playlist.id}>
-                    {playlist.name}
-                  </option>
-                ))}
-              </select>
-            </>
-          )}
+          <label htmlFor="library-target-select" className="library-target-label">
+            追加先
+          </label>
+          <select
+            id="library-target-select"
+            value={hasTarget ? (activePlaylistId ?? "") : ""}
+            onChange={(event) => onSelectPlaylist(event.target.value)}
+          >
+            {hasTarget ? null : (
+              <option value="" disabled>
+                選んでください
+              </option>
+            )}
+            {playlists.map((playlist) => (
+              <option key={playlist.id} value={playlist.id}>
+                {playlist.name}
+              </option>
+            ))}
+          </select>
         </div>
         <input
           value={query}

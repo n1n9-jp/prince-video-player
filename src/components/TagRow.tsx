@@ -3,7 +3,7 @@ import { catalogIndex } from "../catalog";
 import { foldTitle } from "../catalog/normalize";
 import type { Concert, Song, SongKind, VideoTagging } from "../catalog/types";
 
-export function concertLabel(concert: Concert): string {
+function concertLabel(concert: Concert): string {
   return concert.aliases[0] ?? `${concert.venue} ${concert.date.slice(0, 4)}`;
 }
 

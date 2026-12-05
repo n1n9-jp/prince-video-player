@@ -78,12 +78,6 @@ export function LibraryPage({ active, library, derived, search, actions }: Props
     };
   }
 
-  // The button that triggers this sits in a panel that is about to be hidden; hand focus to the tab so it is not lost.
-  function openTab(id: EditTabId) {
-    setTab(id);
-    document.getElementById(tabId(ID_PREFIX, id))?.focus();
-  }
-
   return (
     <div className="library-page" hidden={!active}>
       <EditTabs tabs={TABS} value={tab} onChange={setTab} idPrefix={ID_PREFIX} label="編集の区画" />
@@ -97,7 +91,6 @@ export function LibraryPage({ active, library, derived, search, actions }: Props
           watchCounts={library.watchCounts}
           videoTags={library.videoTags}
           onSelectPlaylist={actions.onSelectPlaylist}
-          onOpenPlaylistTab={() => openTab("playlist")}
           onPlay={actions.onPlayLibraryVideo}
           onAddToPlaylist={actions.onAddToPlaylist}
           onRemoveFromLibrary={actions.onRemoveFromLibrary}
