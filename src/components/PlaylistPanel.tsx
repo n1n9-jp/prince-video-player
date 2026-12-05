@@ -109,7 +109,7 @@ export function PlaylistPanel({
         <ModeToggle value={playMode} onChange={onPlayModeChange} />
       ) : null}
       {editable && active && onRenamePlaylist && onDeletePlaylist ? (
-        <form className="row-form quiet" onSubmit={handleRename}>
+        <form className="row-form" onSubmit={handleRename}>
           <input name="name" defaultValue={active.name} key={active.id} aria-label="プレイリスト名" />
           <button type="submit" className="btn-text">
             改名
