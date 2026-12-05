@@ -32,6 +32,8 @@ export function PlaylistTabs({
           type="button"
           className={playlist.id === activePlaylistId ? "chip on" : "chip"}
           aria-pressed={playlist.id === activePlaylistId}
+          // 名前と印が続けて読まれないよう、区切って読み上げさせる。
+          aria-label={playlist.id === playingId ? `${playlist.name}、再生中` : undefined}
           onClick={() => onSelect(playlist.id)}
         >
           {playlist.name}
