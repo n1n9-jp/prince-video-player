@@ -13,15 +13,28 @@ export type NextVideoResult = {
   shuffleOrder: string[];
 };
 
+function swap(a: string[], i: number, j: number): void {
+  const x = a[i];
+  const y = a[j];
+  if (x === undefined || y === undefined) return;
+  a[i] = y;
+  a[j] = x;
+}
+
 export function shuffledCopy(ids: string[]): string[] {
   const a = [...ids];
   for (let i = a.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
-    const tmp = a[i]!;
-    a[i] = a[j]!;
-    a[j] = tmp;
+    swap(a, i, Math.floor(Math.random() * (i + 1)));
   }
   return a;
+}
+
+/** ids をシャッフルし、first が ids に含まれるときはそれを先頭に置く。 */
+export function shuffleFrom(ids: string[], first: string | null): string[] {
+  const order = shuffledCopy(ids);
+  const at = first === null ? -1 : order.indexOf(first);
+  if (at > 0) swap(order, 0, at);
+  return order;
 }
 
 function sameSet(a: string[], b: string[]): boolean {
@@ -33,10 +46,7 @@ function sameSet(a: string[], b: string[]): boolean {
 function reshuffle(ids: string[], avoidFirst: string | null): string[] {
   const order = shuffledCopy(ids);
   if (avoidFirst && order.length > 1 && order[0] === avoidFirst) {
-    const swapAt = 1 + Math.floor(Math.random() * (order.length - 1));
-    const first = order[0]!;
-    order[0] = order[swapAt]!;
-    order[swapAt] = first;
+    swap(order, 0, 1 + Math.floor(Math.random() * (order.length - 1)));
   }
   return order;
 }
@@ -120,8 +130,12 @@ export function startVideo(input: NextVideoInput): NextVideoResult {
   const { videoIds, currentVideoId } = input;
   if (videoIds.length === 0) return { videoId: null, shuffleOrder: [] };
   if (currentVideoId && videoIds.includes(currentVideoId)) {
-    const shuffleOrder =
-      input.mode === "shuffle" ? ensureShuffleOrder(videoIds, input.shuffleOrder, null) : input.shuffleOrder;
+    if (input.mode !== "shuffle") return { videoId: currentVideoId, shuffleOrder: input.shuffleOrder };
+    // 開始動画を並びの先頭に置き、その周で残りをちょうど1回ずつ再生できるようにする。
+    const valid = input.shuffleOrder.length > 0 && sameSet(videoIds, input.shuffleOrder);
+    const shuffleOrder = valid
+      ? [currentVideoId, ...input.shuffleOrder.filter((id) => id !== currentVideoId)]
+      : shuffleFrom(videoIds, currentVideoId);
     return { videoId: currentVideoId, shuffleOrder };
   }
   return nextVideo({ ...input, currentVideoId: null });
