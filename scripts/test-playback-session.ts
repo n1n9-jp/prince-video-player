@@ -572,40 +572,95 @@ function sorted(ids: string[]): string[] {
 {
   const browse = { year: 1999, videoIds: ["d", "e"] };
   // playing a year: that year's tab only, even when another year is selected (D2)
-  const y = watchTabs(state(), { source: Y1984, browseYear: browse, active: true });
+  const y = watchTabs(state(), { source: Y1984, browseYear: browse, active: true, oneShot: false });
   assert.deepEqual(y.tabs.map((t) => t.id), ["year-1984", "p1", "p2"]);
   assert.deepEqual(y.tabs[0]?.videoIds, ["x", "y", "a"]);
   assert.equal(y.activeId, "year-1984");
   assert.equal(y.playingId, "year-1984");
   // playing a playlist: the year tab is the selected year
-  const p = watchTabs(state(), { source: P2, browseYear: browse, active: true });
+  const p = watchTabs(state(), { source: P2, browseYear: browse, active: true, oneShot: false });
   assert.deepEqual(p.tabs.map((t) => t.id), ["year-1999", "p1", "p2"]);
   assert.equal(p.activeId, "p2");
   assert.equal(p.playingId, "p2");
   // stopped: the last source stays selected, nothing is marked as playing
-  const stopped = watchTabs(state(), { source: P2, browseYear: browse, active: false });
+  const stopped = watchTabs(state(), { source: P2, browseYear: browse, active: false, oneShot: false });
   assert.equal(stopped.activeId, "p2");
   assert.equal(stopped.playingId, null);
   // never played: the selected year (D6), without a year the target playlist
-  assert.equal(watchTabs(state(), { source: null, browseYear: browse, active: false }).activeId, "year-1999");
-  const noYear = watchTabs(state({ activePlaylistId: "p2" }), { source: null, browseYear: null, active: false });
+  assert.equal(watchTabs(state(), { source: null, browseYear: browse, active: false, oneShot: false }).activeId, "year-1999");
+  const noYear = watchTabs(state({ activePlaylistId: "p2" }), { source: null, browseYear: null, active: false, oneShot: false });
   assert.deepEqual(noYear.tabs.map((t) => t.id), ["p1", "p2"]);
   assert.equal(noYear.activeId, "p2");
   // once something has played, the target playlist does not move the selected tab (bug 1)
-  assert.equal(watchTabs(state({ activePlaylistId: "p2" }), { source: P1, browseYear: null, active: true }).activeId, "p1");
+  assert.equal(watchTabs(state({ activePlaylistId: "p2" }), { source: P1, browseYear: null, active: true, oneShot: false }).activeId, "p1");
 
-  // selecting a tab switches only the source (D4)
+  // a one-shot is not playback of any queue: no tab is marked as playing (the active tab stays)
+  const oneShotTabs = watchTabs(state(), { source: P2, browseYear: browse, active: true, oneShot: true });
+  assert.equal(oneShotTabs.playingId, null);
+  assert.equal(oneShotTabs.activeId, "p2");
+
+  // selecting a tab while playing switches only the source (D4); the video and the session keep going
   const playing = session({ source: P1, active: true, oneShot: true, shuffleOrder: ["a"], browseYear: browse });
-  const toYear = selectWatchTabSession(state(), playing, "year-1999");
+  const toYearStep = selectWatchTabSession(state({ currentVideoId: "lone" }), playing, "year-1999");
+  const toYear = toYearStep.session;
   assert.deepEqual(toYear.source, { kind: "year", year: 1999, videoIds: ["d", "e"] });
   assert.equal(toYear.active, true);
   assert.equal(toYear.oneShot, false);
   assert.deepEqual(toYear.shuffleOrder, []);
-  const toP2 = selectWatchTabSession(state(), playing, "p2");
+  assert.equal(toYearStep.state.currentVideoId, "lone");
+  assert.equal(toYearStep.play, null);
+  assert.equal(toYearStep.pause, undefined);
+  const toP2Step = selectWatchTabSession(state({ currentVideoId: "b" }), playing, "p2");
+  const toP2 = toP2Step.session;
   assert.deepEqual(toP2.source, P2);
-  assert.equal(selectWatchTabSession(state(), playing, "nope"), playing);
+  assert.equal(toP2Step.state.currentVideoId, "b");
+  const missing = selectWatchTabSession(state(), playing, "nope");
+  assert.equal(missing.session, playing);
+  assert.equal(missing.play, null);
   // the current video keeps playing; the next one comes from the new list
   assert.equal(advanceSession(state({ currentVideoId: "b" }), toP2, "ended").play, "c");
+
+  // a one-shot, then the same tab: the one-shot ends, the tab is marked as playing, the video goes on
+  const oneShot = session({ source: P1, active: true, oneShot: true, browseYear: browse });
+  assert.equal(watchTabs(state(), oneShot).playingId, null);
+  const sameTab = selectWatchTabSession(state({ currentVideoId: "lone" }), oneShot, "p1");
+  assert.equal(sameTab.session.oneShot, false);
+  assert.equal(sameTab.session.active, true);
+  assert.equal(sameTab.state.currentVideoId, "lone");
+  assert.equal(watchTabs(state(), sameTab.session).playingId, "p1");
+  const otherTab = selectWatchTabSession(state({ currentVideoId: "lone" }), oneShot, "p2");
+  assert.equal(otherTab.session.oneShot, false);
+  assert.equal(watchTabs(state(), otherTab.session).playingId, "p2");
+
+  // stopped: the shown video becomes the head of the new tab's queue (the next play starts there)
+  const stoppedOn = session({ source: P1, active: false, browseYear: browse });
+  const stoppedToP2 = selectWatchTabSession(state({ currentVideoId: "b" }), stoppedOn, "p2");
+  assert.equal(stoppedToP2.state.currentVideoId, "c");
+  assert.deepEqual(stoppedToP2.session.source, P2);
+  assert.equal(stoppedToP2.play, null);
+  assert.equal(startSession(stoppedToP2.state, stoppedToP2.session, stoppedToP2.state.currentVideoId).play, "c");
+  const stoppedToYear = selectWatchTabSession(state({ currentVideoId: "b" }), stoppedOn, "year-1999");
+  assert.equal(stoppedToYear.state.currentVideoId, "d");
+  // never played: the first selection also moves the shown video
+  const fresh = selectWatchTabSession(state({ currentVideoId: "a" }), session({ source: null, browseYear: null }), "p2");
+  assert.equal(fresh.state.currentVideoId, "c");
+  // an empty queue leaves the shown video as it is
+  const emptyState = state({ currentVideoId: "b", playlists: [...state().playlists, { id: "p3", name: "P3", videoIds: [] }] });
+  const toEmpty = selectWatchTabSession(emptyState, stoppedOn, "p3");
+  assert.equal(toEmpty.state, emptyState);
+  assert.equal(toEmpty.state.currentVideoId, "b");
+  assert.deepEqual(toEmpty.session.source, { kind: "playlist", playlistId: "p3" });
+  // an unplayable head is skipped
+  const skipping = selectWatchTabSession(state({ currentVideoId: "b", unplayableIds: ["c"] }), stoppedOn, "p2");
+  assert.equal(skipping.state.currentVideoId, "x");
+  // pressing the shown tab again keeps the video while it is in that queue, and moves to the head when it is not
+  const again = selectWatchTabSession(state({ currentVideoId: "c" }), stoppedOn, "p1");
+  assert.equal(again.state.currentVideoId, "c");
+  const againOff = selectWatchTabSession(state({ currentVideoId: "lone" }), stoppedOn, "p1");
+  assert.equal(againOff.state.currentVideoId, "a");
+  // playing: the shown video never changes
+  const whilePlaying = selectWatchTabSession(state({ currentVideoId: "b" }), session({ source: P1, active: true }), "p2");
+  assert.equal(whilePlaying.state.currentVideoId, "b");
 
   assert.equal(sourceName(state(), Y1984), "1984年");
   assert.equal(sourceName(state(), P2), "P2");

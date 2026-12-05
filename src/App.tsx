@@ -68,7 +68,7 @@ export function App() {
   }
 
   const playback = usePlaybackSession({ stateRef, update, playerRef, navigate });
-  const { source, browseYear, sessionActive } = playback.view;
+  const { source, browseYear, sessionActive, oneShot } = playback.view;
 
   useEffect(() => {
     void loadYoutubeApi();
@@ -174,13 +174,13 @@ export function App() {
   const playlistIds = useMemo(() => new Set(playlist?.videoIds ?? []), [playlist]);
   const libraryIds = useMemo(() => new Set(Object.keys(state.videos)), [state.videos]);
   const watch = useMemo(
-    () => watchTabs(state, { source, browseYear, active: sessionActive }),
-    [state.playlists, state.activePlaylistId, source, browseYear, sessionActive],
+    () => watchTabs(state, { source, browseYear, active: sessionActive, oneShot }),
+    [state.playlists, state.activePlaylistId, source, browseYear, sessionActive, oneShot],
   );
   const playingPlaylistId = source?.kind === "playlist" ? watch.playingId : null;
   // 前へ・次へで進める先があるか（ミニ表示の操作バー用）。
   const canStep = queueIds(state, { source: displaySource(state, { source, browseYear }) }).length > 0;
-  const sourceLabel = sessionActive && !playback.view.oneShot ? sourceName(state, source) : null;
+  const sourceLabel = sessionActive && !oneShot ? sourceName(state, source) : null;
 
   return (
     <div className="app">

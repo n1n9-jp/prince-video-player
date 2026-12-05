@@ -174,30 +174,50 @@ export type WatchTabs = {
   tabs: Playlist[];
   /** 選ばれているタブ（表示中の元）。 */
   activeId: string | null;
-  /** 再生中の元のタブ。再生していなければ null。 */
+  /** 再生中の元のタブ。再生していないとき、1本だけの再生のあいだは null。 */
   playingId: string | null;
 };
 
 /** 再生ページのタブ。 */
-export function watchTabs(s: AppState, session: Pick<Session, "source" | "browseYear" | "active">): WatchTabs {
+export function watchTabs(
+  s: AppState,
+  session: Pick<Session, "source" | "browseYear" | "active" | "oneShot">,
+): WatchTabs {
   const display = displaySource(s, session);
   const year: YearQueue | null = display?.kind === "year" ? display : session.browseYear;
   const tabs = year
     ? [{ id: yearPlaylistId(year.year), name: `${year.year}年`, videoIds: year.videoIds }, ...s.playlists]
     : s.playlists;
-  const playing = session.active && validSource(s, session.source) ? session.source : null;
+  // 1本だけの再生は、どのキューの再生でもないので、タブに「再生中」の印を付けない。
+  const playing = session.active && !session.oneShot && validSource(s, session.source) ? session.source : null;
   return { tabs, activeId: sourceTabId(display), playingId: sourceTabId(playing) };
 }
 
-/** 再生ページのタブを押したとき。再生の元だけを切り替え、いまの動画はそのまま続ける。 */
-export function selectWatchTabSession(s: AppState, session: Session, tabId: string): Session {
+/**
+ * 再生ページのタブを押したとき。再生の元を切り替え、再生中ならいまの動画はそのまま続ける（次からそのタブのキュー）。
+ * 止まっているときは、表示する動画も新しいタブのキューの先頭にする（キューが空なら、いまの動画のまま）。
+ * ただし同じタブを押し直したときは、いまの動画がそのキューにあれば動かさない。
+ */
+export function selectWatchTabSession(s: AppState, session: Session, tabId: string): SessionStep {
+  let source: QueueSource;
   if (parseYearPlaylistId(tabId) != null) {
     const tab = watchTabs(s, session).tabs.find((t) => t.id === tabId);
-    const year = parseYearPlaylistId(tabId) as number;
-    return tab ? withSource(session, { kind: "year", year, videoIds: tab.videoIds }) : session;
+    if (!tab) return { state: s, session, play: null };
+    source = { kind: "year", year: parseYearPlaylistId(tabId) as number, videoIds: tab.videoIds };
+  } else {
+    if (!s.playlists.some((p) => p.id === tabId)) return { state: s, session, play: null };
+    source = { kind: "playlist", playlistId: tabId };
   }
-  if (!s.playlists.some((p) => p.id === tabId)) return session;
-  return withSource(session, { kind: "playlist", playlistId: tabId });
+  const previous = displaySource(s, session);
+  const next = withSource(session, source);
+  if (next.active) return { state: s, session: next, play: null };
+  const ids = queueIds(s, next);
+  const first = ids[0];
+  if (!first) return { state: s, session: next, play: null };
+  if (sameSource(previous, source) && s.currentVideoId && ids.includes(s.currentVideoId)) {
+    return { state: s, session: next, play: null };
+  }
+  return { state: withCurrentVideo(s, first), session: next, play: null };
 }
 
 /** 再生の元がそのプレイリストか。 */

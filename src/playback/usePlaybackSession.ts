@@ -174,9 +174,9 @@ export function usePlaybackSession({ stateRef, update, playerRef, navigate }: Op
     playOnce(video);
   }
 
-  /** 再生ページのタブ。再生の元だけを切り替え、いまの動画は続ける。止まっていれば表示だけ変わる。 */
+  /** 再生ページのタブ。再生の元だけを切り替え、いまの動画は続ける。止まっていれば、表示する動画も新しいキューの先頭になる。 */
   function selectWatchTab(id: string) {
-    commit(selectWatchTabSession(stateRef.current, sessionRef.current, id));
+    run(selectWatchTabSession(stateRef.current, sessionRef.current, id));
   }
 
   function removeFromPlaylist(playlistId: string | null, videoId: string) {
