@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -62,8 +63,19 @@ async function main() {
   const overlayDir = path.join(root, "src", "catalog", "overlays");
   const dataDir = path.join(root, "src", "catalog", "data");
 
-  const mbSongs = await readJson(path.join(cacheDir, "mb-songs.json"), []);
-  const mbReleases = await readJson(path.join(cacheDir, "mb-releases.json"), []);
+  const cacheFiles = ["mb-songs.json", "mb-releases.json"];
+  const missing = cacheFiles.filter((name) => !existsSync(path.join(cacheDir, name)));
+  if (missing.length) {
+    console.error(
+      `scripts/.cache に ${missing.join("、")} がありません。先に npm run catalog:import を実行してください。` +
+        "（キャッシュ無しで書き出すと公式曲が消えるため、何も書き込まずに終了します）",
+    );
+    process.exit(1);
+  }
+
+  const [mbSongs, mbReleases] = await Promise.all(
+    cacheFiles.map(async (name) => JSON.parse(await readFile(path.join(cacheDir, name), "utf8"))),
+  );
   const extraSongs = await readJson(path.join(overlayDir, "songs.json"), []);
   const aliasMap = await readJson(path.join(overlayDir, "aliases.json"), {});
   const extraReleases = await readJson(path.join(overlayDir, "releases.json"), []);
