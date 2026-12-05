@@ -1,0 +1,159 @@
+/* ライブラリ（.shelf、.video-grid、.video-card、.playlist-card、.add-row、.library-filters） */
+
+.shelf {
+  width: min(1754px, calc(100% - 3rem));
+  margin: 2rem auto 0;
+}
+
+.shelf:last-child {
+  margin-bottom: 3rem;
+}
+
+.shelf-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 1rem;
+  margin-bottom: 1rem;
+}
+
+.shelf-head h2 {
+  margin: 0;
+  font-size: 1.15rem;
+  font-weight: 700;
+}
+
+.library-loading {
+  margin: 4rem auto;
+  width: min(40rem, calc(100% - 3rem));
+  color: var(--ink-soft);
+  text-align: center;
+}
+
+.add-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.75rem;
+  margin-bottom: 1rem;
+}
+
+.video-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 1.4rem 1rem;
+}
+
+.video-card {
+  min-width: 0;
+}
+
+.video-thumb {
+  width: 100%;
+  overflow: hidden;
+  border: 0;
+  border-radius: var(--radius);
+  padding: 0;
+  background: var(--raised);
+  aspect-ratio: 16 / 9;
+}
+
+.video-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.video-thumb:hover img {
+  filter: brightness(1.06);
+}
+
+.video-card-body {
+  padding-top: 0.7rem;
+}
+
+.video-card-body h3 {
+  margin: 0;
+  font-size: 0.95rem;
+  font-weight: 500;
+  line-height: 1.35;
+}
+
+.video-card-body h3 button {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  width: 100%;
+  border: 0;
+  background: transparent;
+  text-align: left;
+  padding: 0;
+  color: inherit;
+  font: inherit;
+}
+
+.video-card-body p {
+  margin: 0.25rem 0 0;
+  color: var(--ink-soft);
+  font-size: 0.8rem;
+}
+
+.video-card-actions {
+  display: flex;
+  gap: 0.7rem;
+  margin-top: 0.35rem;
+}
+
+.video-card-sub {
+  color: var(--ink-soft);
+}
+
+.playlist-card.on .video-thumb {
+  outline: 2px solid var(--gold);
+  outline-offset: 2px;
+}
+
+.playlist-card-empty {
+  display: block;
+  width: 100%;
+  height: 100%;
+  background: color-mix(in oklch, var(--plum) 40%, var(--raised));
+}
+
+.browse-playlists {
+  margin-top: 1.15rem;
+}
+
+.browse-playlists-group {
+  margin-top: 0.85rem;
+}
+
+.browse-playlists-group .shelf-head {
+  margin-bottom: 0.75rem;
+}
+
+.browse-playlists-group .shelf-head p {
+  margin: 0;
+  color: var(--ink-soft);
+  font-size: 0.8rem;
+}
+
+.library-filters {
+  display: flex;
+  gap: 0.6rem;
+  margin: -0.35rem 0 1rem;
+}
+
+.library-filters input,
+.library-filters select {
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--raised);
+  padding: 0.4rem 0.8rem;
+}
+
+.library-filters input {
+  flex: 1;
+  min-width: 0;
+}

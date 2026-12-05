@@ -1,0 +1,65 @@
+/* トークン（:root）、リセット、body、要素の基本、.app シェル */
+
+:root {
+  color-scheme: dark;
+  --bg: oklch(16% 0.055 318);
+  --bg-deep: oklch(11% 0.06 318);
+  --raised: oklch(20% 0.065 318);
+  --hover: oklch(26% 0.075 318);
+  --ink: oklch(95% 0.025 92);
+  --ink-soft: oklch(76% 0.035 330);
+  --gold: oklch(79% 0.11 86);
+  --gold-dim: oklch(62% 0.08 86);
+  --plum: oklch(36% 0.11 318);
+  --plum-deep: oklch(24% 0.09 318);
+  --line: oklch(32% 0.06 318);
+  --danger: oklch(72% 0.14 28);
+  --sans: "Roboto", "Segoe UI", sans-serif;
+  --radius: 12px;
+  --header: 56px;
+  --ease: cubic-bezier(0.05, 0.7, 0.1, 1);
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  min-height: 100%;
+}
+
+body {
+  margin: 0;
+  color: var(--ink);
+  font-family: var(--sans);
+  font-size: 14px;
+  line-height: 1.45;
+  background:
+    radial-gradient(ellipse 90% 50% at 0% -8%, oklch(38% 0.14 318 / 0.32), transparent 58%),
+    radial-gradient(ellipse 55% 40% at 100% 0%, oklch(50% 0.1 86 / 0.08), transparent 52%),
+    radial-gradient(circle at 78% 100%, oklch(26% 0.1 300 / 0.28), transparent 46%),
+    var(--bg-deep);
+}
+
+button,
+input {
+  font: inherit;
+  color: inherit;
+}
+
+button {
+  cursor: pointer;
+}
+
+img {
+  display: block;
+  max-width: 100%;
+}
+
+.app {
+  min-height: 100%;
+}

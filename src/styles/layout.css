@@ -1,0 +1,55 @@
+/* ページの枠（.watch-page / .browse-page / .library-page）、.page-nav、.yt-search.in-panel */
+
+.watch-page {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 402px;
+  grid-template-areas:
+    "player list";
+  column-gap: 1.5rem;
+  row-gap: 0.9rem;
+  align-items: start;
+  width: min(1754px, calc(100% - 3rem));
+  margin: 1.5rem auto 2rem;
+}
+
+.browse-page {
+  width: min(1754px, calc(100% - 3rem));
+  margin: 1.5rem auto 2rem;
+}
+
+.watch-page .stage-player {
+  grid-area: player;
+}
+
+.watch-page > .playlist-dock {
+  grid-area: list;
+}
+
+.watch-page[hidden],
+.browse-page[hidden],
+.library-page[hidden] {
+  display: none !important;
+}
+
+.page-nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.85rem 1.1rem;
+  justify-self: end;
+}
+
+.page-nav a {
+  color: var(--ink-soft);
+  font-weight: 500;
+  text-decoration: none;
+}
+
+.page-nav a[aria-current="page"] {
+  color: var(--gold);
+  font-weight: 600;
+}
+
+.yt-search.in-panel {
+  max-width: none;
+  margin: 0 0 1rem;
+}

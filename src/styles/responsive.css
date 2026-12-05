@@ -1,0 +1,40 @@
+/* レスポンシブ・モーション低減のメディアクエリ */
+
+@media (max-width: 1100px) {
+  .watch-page {
+    grid-template-columns: 1fr;
+    grid-template-areas:
+      "player"
+      "list";
+  }
+
+  .playlist-dock {
+    position: static;
+    max-height: none;
+  }
+
+  .queue {
+    max-height: 28rem;
+  }
+
+  .topbar {
+    height: auto;
+    padding: 0.55rem 0.8rem 0.7rem;
+  }
+
+  .add-row {
+    grid-template-columns: 1fr;
+  }
+
+  .watch-page,
+  .browse-page,
+  .shelf {
+    width: calc(100% - 1.5rem);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .switch-knob {
+    transition: none;
+  }
+}

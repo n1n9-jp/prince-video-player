@@ -1,0 +1,111 @@
+/* トップバー（.topbar、.wordmark、.yt-search、.mode-toggle） */
+
+.topbar {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  height: var(--header);
+  padding: 0 1rem 0 1.1rem;
+  background: color-mix(in oklch, var(--bg-deep) 68%, var(--plum-deep));
+  border-bottom: 1px solid color-mix(in oklch, var(--gold) 28%, var(--line));
+}
+
+.wordmark {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  color: inherit;
+  text-decoration: none;
+  min-width: 9.5rem;
+}
+
+.mark {
+  display: flex;
+  color: var(--gold);
+}
+
+.mark svg {
+  display: block;
+}
+
+.mark rect {
+  fill: var(--gold);
+}
+
+.mark path {
+  fill: var(--bg-deep);
+}
+
+.wordmark-text {
+  font-size: 1.22rem;
+  font-weight: 700;
+  letter-spacing: -0.04em;
+  color: color-mix(in oklch, var(--ink) 75%, var(--plum));
+}
+
+.wordmark-text span {
+  color: var(--gold);
+}
+
+.yt-search {
+  display: flex;
+  width: 100%;
+  max-width: 640px;
+  justify-self: center;
+}
+
+.yt-search input {
+  flex: 1;
+  min-width: 0;
+  height: 40px;
+  border: 1px solid var(--line);
+  border-right: 0;
+  border-radius: 40px 0 0 40px;
+  padding: 0 1rem 0 1.1rem;
+  background: var(--bg);
+  outline: none;
+}
+
+.yt-search input:focus {
+  border-color: color-mix(in oklch, var(--gold) 55%, var(--line));
+}
+
+.yt-search button {
+  width: 64px;
+  height: 40px;
+  border: 1px solid var(--line);
+  border-radius: 0 40px 40px 0;
+  background: color-mix(in oklch, var(--plum) 50%, var(--raised));
+  color: var(--ink);
+}
+
+.yt-search button:hover:not(:disabled) {
+  background: var(--hover);
+}
+
+.mode-toggle {
+  display: flex;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 18px;
+}
+
+.mode {
+  appearance: none;
+  background: transparent;
+  border: 0;
+  padding: 0.38rem 0.7rem;
+  color: var(--ink-soft);
+  font-size: 0.78rem;
+  font-weight: 500;
+}
+
+.mode.on {
+  background: var(--plum);
+  color: var(--gold);
+}
