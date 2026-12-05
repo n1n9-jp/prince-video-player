@@ -1,6 +1,6 @@
 import { catalogIndex } from "./index";
 import type { Song, VideoTagging } from "./types";
-import type { Playlist, Video } from "../storage/types";
+import type { Video } from "../storage/types";
 
 export type YearBar = {
   year: number;
@@ -94,21 +94,4 @@ export function parseYearPlaylistId(id: string): number | null {
   if (!match) return null;
   const year = Number(match[1]);
   return Number.isFinite(year) ? year : null;
-}
-
-export function yearPlaylists(
-  index: YearIndex,
-  videos: Record<string, Video>,
-  unplayableIds: string[],
-): Playlist[] {
-  const blocked = new Set(unplayableIds);
-  const lists: Playlist[] = [];
-  for (let i = index.bars.length - 1; i >= 0; i--) {
-    const bar = index.bars[i];
-    if (!bar) continue;
-    const videoIds = videosForYear(index, bar.year).filter((id) => videos[id] && !blocked.has(id));
-    if (videoIds.length === 0) continue;
-    lists.push({ id: yearPlaylistId(bar.year), name: `${bar.year}年`, videoIds });
-  }
-  return lists;
 }
