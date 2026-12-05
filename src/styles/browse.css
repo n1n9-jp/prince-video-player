@@ -22,8 +22,14 @@
   display: flex;
   align-items: center;
   justify-content: center;
+  flex-direction: column;
+  gap: 0.6rem;
   color: var(--ink-soft);
   font-size: 0.85rem;
+}
+
+.year-explore-plot-error p {
+  margin: 0;
 }
 
 .year-explore-plot svg {

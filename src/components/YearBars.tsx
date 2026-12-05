@@ -34,6 +34,8 @@ export function YearBars({
   onSelectYearRef.current = onSelectYear;
   const [plotModule, setPlotModule] = useState<PlotModule | null>(null);
   const [failed, setFailed] = useState(false);
+  // 「再読み込み」を押すたびに増やし、置き場所の表示を待つ読み込みをやり直す。
+  const [attempt, setAttempt] = useState(0);
 
   // 「さがす」ページは非表示のまま常にマウントされている。再生・編集ページを直接開いたときに
   // 読み込まないよう、置き場所が実際に表示された（display:none でなくなった）ときに初めて読み込む。
@@ -70,7 +72,7 @@ export function YearBars({
       cancelled = true;
       observer?.disconnect();
     };
-  }, []);
+  }, [attempt]);
 
   useEffect(() => {
     const root = containerRef.current;
@@ -123,6 +125,16 @@ export function YearBars({
     return (
       <div className="year-explore-plot year-explore-plot-error">
         <p role="alert">年のグラフを読み込めませんでした。</p>
+        <button
+          type="button"
+          className="btn-ghost"
+          onClick={() => {
+            setFailed(false);
+            setAttempt((n) => n + 1);
+          }}
+        >
+          再読み込み
+        </button>
       </div>
     );
   }
