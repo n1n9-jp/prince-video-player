@@ -19,6 +19,13 @@ export type YearIndex = {
   songsByYear: Map<number, PlayableSong[]>;
 };
 
+/** 曲タグのないライブ・番組出演の動画を、公演年にまとめる枠の ID（カタログの曲ではない）。 */
+export const UNTITLED_LIVE_ID = "__untitled-live__";
+
+function untitledLiveSong(): Song {
+  return { id: UNTITLED_LIVE_ID, title: "曲名なしのライブ・出演", aliases: [], kind: "official", confidence: "high" };
+}
+
 export function songYear(song: Song): number | undefined {
   if (song.year != null) return song.year;
   if (!song.firstReleaseId) return undefined;
@@ -29,7 +36,7 @@ export function songYear(song: Song): number | undefined {
 
 /**
  * 動画と曲の組ごとの年: ライブ・番組出演などの記録で、題名から公演・放送の年が分かればその年
- * （`performanceYear`）、なければ曲の初出年（`songYear`）。
+ * （`performanceYear`）、なければ曲の初出年（`songYear`）。曲タグのないライブなどは、公演年の「曲名なし」の枠に入る。
  */
 export function buildYearIndex(videos: Record<string, Video>, videoTags: Record<string, VideoTagging>): YearIndex {
   // 曲ごと・年ごとに動画を集める。同じ曲でも、スタジオ版は初出年に、ライブ版は公演年に入る。
@@ -60,6 +67,24 @@ export function buildYearIndex(videos: Record<string, Video>, videoTags: Record<
 
   for (const list of songsByYear.values()) {
     list.sort((a, b) => a.song.title.localeCompare(b.song.title, "ja"));
+  }
+
+  // 曲タグのない（カタログの曲に当たらない）ライブ・番組出演の動画は、公演年の「曲名なし」の枠に入れる。枠は曲の後ろに置く。
+  const untitled = new Map<number, string[]>();
+  for (const video of Object.values(videos)) {
+    const tagging = videoTags[video.id];
+    if (tagging?.songIds.some((id) => catalogIndex.songsById.has(id))) continue;
+    const year = performanceYear(video.title, tagging);
+    if (year == null) continue;
+    const ids = untitled.get(year);
+    if (ids) ids.push(video.id);
+    else untitled.set(year, [video.id]);
+  }
+  for (const [year, videoIds] of untitled) {
+    const entry: PlayableSong = { song: untitledLiveSong(), year, videoIds };
+    const list = songsByYear.get(year);
+    if (list) list.push(entry);
+    else songsByYear.set(year, [entry]);
   }
 
   const bars = [...songsByYear.entries()]
