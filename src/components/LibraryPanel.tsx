@@ -41,7 +41,8 @@ export function LibraryPanel({
   onRemoveSongTag,
 }: Props) {
   const blocked = useMemo(() => new Set(unplayableIds), [unplayableIds]);
-  const hasTarget = playlists.some((playlist) => playlist.id === activePlaylistId);
+  const target = playlists.find((playlist) => playlist.id === activePlaylistId);
+  const hasTarget = target !== undefined;
   const [kind, setKind] = useState<KindFilter>("all");
   const [query, setQuery] = useState("");
   const [applied, setApplied] = useState("");
@@ -196,11 +197,23 @@ export function LibraryPanel({
                         type="button"
                         className="btn-text"
                         disabled={inPlaylist || unplayable || !hasTarget}
+                        aria-label={
+                          unplayable
+                            ? `${video.title} は埋込不可のため追加できません`
+                            : inPlaylist
+                              ? `${video.title} は追加済み`
+                              : `${video.title} をリストへ追加${target ? `（${target.name}）` : ""}`
+                        }
                         onClick={() => onAddToPlaylist(video.id)}
                       >
                         {unplayable ? "埋込不可" : inPlaylist ? "追加済み" : "リストへ追加"}
                       </button>
-                      <button type="button" className="btn-text" onClick={() => onRemoveFromLibrary(video.id)}>
+                      <button
+                        type="button"
+                        className="btn-text"
+                        aria-label={`${video.title} をライブラリから削除`}
+                        onClick={() => onRemoveFromLibrary(video.id)}
+                      >
                         削除
                       </button>
                     </>

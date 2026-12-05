@@ -43,6 +43,11 @@ export function EditPlaylistPanel({
     if (input instanceof HTMLInputElement) onRenamePlaylist(input.value);
   }
 
+  function handleDelete() {
+    if (!active) return;
+    if (window.confirm(`プレイリスト「${active.name}」を削除しますか？`)) onDeletePlaylist();
+  }
+
   return (
     <section className="playlist-dock playlist-editor">
       <header className="playlist-dock-head">
@@ -69,7 +74,7 @@ export function EditPlaylistPanel({
             type="button"
             className="btn-text"
             aria-label={`プレイリスト ${active.name} を削除`}
-            onClick={onDeletePlaylist}
+            onClick={handleDelete}
           >
             削除
           </button>
@@ -105,7 +110,7 @@ export function EditPlaylistPanel({
             <button
               type="button"
               className="btn-text"
-              aria-label={`${video.title} をリストから外す`}
+              aria-label={`${video.title} をリストから削除`}
               onClick={() => onRemove(videoId)}
             >
               削除
