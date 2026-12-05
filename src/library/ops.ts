@@ -160,3 +160,9 @@ export function removeSongTag(s: AppState, videoId: string, songId: string): App
 export function incrementWatch(s: AppState, videoId: string): AppState {
   return { ...s, watchCounts: { ...s.watchCounts, [videoId]: (s.watchCounts[videoId] ?? 0) + 1 } };
 }
+
+/** Lifts an embed-blocked mark, e.g. one set by a temporary network or region failure. */
+export function clearUnplayable(s: AppState, videoId: string): AppState {
+  if (!s.unplayableIds.includes(videoId)) return s;
+  return { ...s, unplayableIds: s.unplayableIds.filter((id) => id !== videoId) };
+}

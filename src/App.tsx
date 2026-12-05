@@ -252,6 +252,7 @@ export function App() {
           onPlay: playback.ingestAndPlay,
           onAddToPlaylist: addToPlaylist,
           onRemoveFromLibrary: removeFromLibrary,
+          onClearUnplayable: (videoId) => update((s) => ops.clearUnplayable(s, videoId)),
           onAddSongTag: (videoId, songId) => update((s) => ops.addSongTag(s, videoId, songId)),
           onRemoveSongTag: (videoId, songId) => update((s) => ops.removeSongTag(s, videoId, songId)),
         }}

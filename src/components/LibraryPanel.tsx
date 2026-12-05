@@ -20,6 +20,7 @@ type Props = {
   onPlay: (video: Video) => void;
   onAddToPlaylist: (videoId: string) => void;
   onRemoveFromLibrary: (videoId: string) => void;
+  onClearUnplayable: (videoId: string) => void;
   onAddSongTag: (videoId: string, songId: string) => void;
   onRemoveSongTag: (videoId: string, songId: string) => void;
 };
@@ -37,6 +38,7 @@ export function LibraryPanel({
   onPlay,
   onAddToPlaylist,
   onRemoveFromLibrary,
+  onClearUnplayable,
   onAddSongTag,
   onRemoveSongTag,
 }: Props) {
@@ -208,6 +210,16 @@ export function LibraryPanel({
                       >
                         {unplayable ? "埋込不可" : inPlaylist ? "追加済み" : "リストへ追加"}
                       </button>
+                      {unplayable ? (
+                        <button
+                          type="button"
+                          className="btn-text"
+                          aria-label={`${video.title} の埋込不可を解除`}
+                          onClick={() => onClearUnplayable(video.id)}
+                        >
+                          埋込不可を解除
+                        </button>
+                      ) : null}
                       <button
                         type="button"
                         className="btn-text"

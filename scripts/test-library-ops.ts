@@ -207,3 +207,14 @@ function sample(): AppState {
   assert.equal(ops.incrementWatch(next, "b").watchCounts.b, 1);
   console.log("ok incrementWatch");
 }
+
+// clearUnplayable
+{
+  const s = { ...sample(), unplayableIds: ["x", "y"] };
+  const next = ops.clearUnplayable(s, "x");
+  assert.deepEqual(next.unplayableIds, ["y"]);
+  assert.deepEqual(s.unplayableIds, ["x", "y"], "input is not mutated");
+  assert.equal(next.videos, s.videos);
+  assert.equal(ops.clearUnplayable(s, "missing"), s);
+  console.log("ok clearUnplayable");
+}

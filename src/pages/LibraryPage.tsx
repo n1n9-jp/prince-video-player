@@ -38,6 +38,7 @@ export type LibraryActions = {
   onPlay: (video: Video) => void;
   onAddToPlaylist: (videoId: string) => void;
   onRemoveFromLibrary: (videoId: string) => void;
+  onClearUnplayable: (videoId: string) => void;
   onAddSongTag: (videoId: string, songId: string) => void;
   onRemoveSongTag: (videoId: string, songId: string) => void;
 };
@@ -90,6 +91,7 @@ export function LibraryPage({ active, library, derived, search, actions }: Props
           onPlay={actions.onPlay}
           onAddToPlaylist={actions.onAddToPlaylist}
           onRemoveFromLibrary={actions.onRemoveFromLibrary}
+          onClearUnplayable={actions.onClearUnplayable}
           onAddSongTag={actions.onAddSongTag}
           onRemoveSongTag={actions.onRemoveSongTag}
         />
