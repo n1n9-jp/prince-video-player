@@ -1,0 +1,47 @@
+import { hydrateState } from "./hydrate";
+import type { AppState } from "./types";
+
+// Take the larger count per video. Ids missing from the catalog are kept, as in mergeStates.
+// Returns `local` itself when nothing grew, so an unchanged merge keeps its reference.
+function mergeWatchCounts(local: Record<string, number>, remote: Record<string, number>): Record<string, number> {
+  let merged: Record<string, number> | null = null;
+  for (const [id, count] of Object.entries(remote)) {
+    const current = (merged ?? local)[id];
+    if (current !== undefined && current >= count) continue;
+    merged ??= { ...local };
+    merged[id] = count;
+  }
+  return merged ?? local;
+}
+
+// Fold a freshly fetched library into the local state without losing local edits.
+// Catalog items follow dataRev, watch counts take the larger value per video, and
+// everything else stays local. Returns `local` itself when nothing changes.
+export function mergeRemote(local: AppState, remote: AppState): AppState {
+  const watchCounts = mergeWatchCounts(local.watchCounts, remote.watchCounts);
+
+  let next: AppState = local;
+  if (remote.dataRev > local.dataRev) {
+    const adopted = hydrateState(remote);
+    next = {
+      ...local,
+      videos: adopted.videos,
+      playlists: adopted.playlists,
+      unplayableIds: adopted.unplayableIds,
+      videoTags: adopted.videoTags,
+      dataRev: adopted.dataRev,
+    };
+    if (!next.activePlaylistId || !next.playlists.some((p) => p.id === next.activePlaylistId)) {
+      next.activePlaylistId = next.playlists[0]?.id ?? null;
+    }
+    if (next.currentVideoId && (!(next.currentVideoId in next.videos) || next.unplayableIds.includes(next.currentVideoId))) {
+      next.currentVideoId = null;
+    }
+  }
+
+  if (watchCounts !== local.watchCounts) {
+    if (next === local) next = { ...local };
+    next.watchCounts = watchCounts;
+  }
+  return next;
+}
