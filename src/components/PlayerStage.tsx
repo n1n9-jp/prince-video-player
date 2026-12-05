@@ -28,6 +28,8 @@ type Props = {
   sourceLabel?: string | null;
   tagging?: VideoTagging;
   sessionActive: boolean;
+  /** ミニ表示の「前へ」「次へ」を押せるか（進める先があるか）。 */
+  canStep: boolean;
   autoplayBlocked: boolean;
   skipNotice: string | null;
   emptyHint: string;
@@ -51,6 +53,7 @@ export const PlayerStage = forwardRef<PlayerHandle, Props>(function PlayerStage(
     sourceLabel = null,
     tagging,
     sessionActive,
+    canStep,
     autoplayBlocked,
     skipNotice,
     emptyHint,
@@ -269,6 +272,7 @@ export const PlayerStage = forwardRef<PlayerHandle, Props>(function PlayerStage(
           video={video}
           sourceLabel={sourceLabel}
           autoplayBlocked={autoplayBlocked}
+          canStep={canStep}
           onOpenWatch={onOpenWatch}
           onResume={handleStart}
           onPrev={onPrev}

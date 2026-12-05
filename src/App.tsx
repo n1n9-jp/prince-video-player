@@ -179,6 +179,8 @@ export function App() {
     [state.playlists, state.activePlaylistId, source, browseYear, sessionActive],
   );
   const playingPlaylistId = source?.kind === "playlist" ? watch.playingId : null;
+  // 前へ・次へで進める先があるか（ミニ表示の操作バー用）。
+  const canStep = queueIds(state, { source: displaySource(state, { source, browseYear }) }).length > 0;
   const sourceLabel = sessionActive && !playback.view.oneShot ? sourceName(state, source) : null;
 
   return (
@@ -253,6 +255,7 @@ export function App() {
           video: currentVideo,
           sourceLabel,
           sessionActive: playback.view.sessionActive,
+          canStep,
           autoplayBlocked: playback.view.autoplayBlocked,
           skipNotice: playback.view.skipNotice,
         }}

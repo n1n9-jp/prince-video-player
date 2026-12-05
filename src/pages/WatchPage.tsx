@@ -9,6 +9,8 @@ export type PlayerView = {
   /** 再生中のキューの名前（ミニ表示の操作バー用）。1本だけの再生では null。 */
   sourceLabel?: string | null;
   sessionActive: boolean;
+  /** 前へ・次へで進める先があるか（ミニ表示の操作バー用）。 */
+  canStep: boolean;
   autoplayBlocked: boolean;
   skipNotice: string | null;
 };
@@ -66,6 +68,7 @@ export function WatchPage({
         sourceLabel={player.sourceLabel ?? null}
         tagging={library.currentVideoId ? library.videoTags[library.currentVideoId] : undefined}
         sessionActive={player.sessionActive}
+        canStep={player.canStep}
         autoplayBlocked={player.autoplayBlocked}
         skipNotice={player.skipNotice}
         emptyHint="「さがす」で動画を選ぶと、ここで再生できます。"

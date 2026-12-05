@@ -6,6 +6,8 @@ type Props = {
   /** 再生中のキューの名前（「1984年」やプレイリスト名）。1本だけの再生では null。 */
   sourceLabel?: string | null;
   autoplayBlocked: boolean;
+  /** 「前へ」「次へ」で進める先があるか。false なら2つとも押せない。 */
+  canStep: boolean;
   onOpenWatch: () => void;
   onResume: () => void;
   onPrev: () => void;
@@ -23,6 +25,7 @@ export function MiniPlayerBar({
   video,
   sourceLabel = null,
   autoplayBlocked,
+  canStep,
   onOpenWatch,
   onResume,
   onPrev,
@@ -67,10 +70,10 @@ export function MiniPlayerBar({
           再開
         </button>
       ) : null}
-      <button type="button" className="btn-ghost" onClick={onPrev}>
+      <button type="button" className="btn-ghost" onClick={onPrev} disabled={!canStep}>
         前へ
       </button>
-      <button type="button" className="btn-ghost" onClick={onNext}>
+      <button type="button" className="btn-ghost" onClick={onNext} disabled={!canStep}>
         次へ
       </button>
       <button type="button" className="btn-ghost" onClick={close}>
