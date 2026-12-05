@@ -1,4 +1,4 @@
-/* プレイヤー（.stage-player から .skip-notice まで） */
+/* プレイヤー（.stage-player、ミニ表示の .mini-bar、.player-frame、.video-below、.skip-notice） */
 
 .stage-player {
   min-width: 0;
@@ -71,8 +71,13 @@
   color: var(--bg-deep);
 }
 
+/* 操作バーの題名（ボタン）。再生中のキューの名前（あれば）を、題名の上に小さく出す。 */
 .mini-title {
+  display: flex;
   flex: 1;
+  flex-direction: column;
+  justify-content: center;
+  align-self: stretch;
   min-width: 0;
   overflow: hidden;
   border: 0;
@@ -81,6 +86,7 @@
   color: var(--ink);
   font-size: 0.8rem;
   font-weight: 500;
+  line-height: 1.2;
   text-align: left;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -210,36 +216,9 @@
   font-size: 0.78rem;
 }
 
-.playlist-dock-tools {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 0.45rem;
-}
-
-.playlist-skip {
-  display: flex;
-  gap: 0.35rem;
-}
-
-.playlist-skip .btn-ghost {
-  height: 32px;
-  padding: 0 0.75rem;
-  font-size: 0.8rem;
-}
-
 .skip-notice {
   margin: 0.7rem 0 0;
   color: var(--gold);
-}
-
-/* 操作バーの題名: 再生中のキューの名前（あれば）を、題名の上に小さく出す。 */
-.mini-title {
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  align-self: stretch;
-  line-height: 1.2;
 }
 
 .mini-source,

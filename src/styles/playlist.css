@@ -1,4 +1,4 @@
-/* プレイリストドック、.switch、.chip、.playlist-switch、.row-form、ボタン類、.queue */
+/* プレイリストドック（再生ページの前後ボタン .playlist-dock-tools / .playlist-skip を含む）、.switch、.chip、.playlist-switch、.row-form、.queue、.chip-playing */
 
 .playlist-dock {
   position: sticky;
@@ -28,6 +28,24 @@
 .playlist-dock-head p {
   margin: 0.2rem 0 0;
   color: var(--ink-soft);
+  font-size: 0.8rem;
+}
+
+.playlist-dock-tools {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 0.45rem;
+}
+
+.playlist-skip {
+  display: flex;
+  gap: 0.35rem;
+}
+
+.playlist-skip .btn-ghost {
+  height: 32px;
+  padding: 0 0.75rem;
   font-size: 0.8rem;
 }
 
@@ -139,53 +157,6 @@
 
 .row-form input:focus {
   border-color: var(--gold-dim);
-}
-
-.btn-ghost,
-.btn-text {
-  appearance: none;
-}
-
-.btn-ghost {
-  height: 36px;
-  border: 0;
-  border-radius: 18px;
-  background: var(--plum-deep);
-  color: var(--ink);
-  padding: 0 0.9rem;
-  font-weight: 500;
-}
-
-.btn-ghost:hover:not(:disabled) {
-  background: color-mix(in oklch, var(--hover) 70%, var(--gold));
-}
-
-.btn-text {
-  border: 0;
-  background: transparent;
-  color: var(--ink-soft);
-  padding: 0.35rem 0.1rem;
-  margin-block: -0.2rem;
-  font-size: 0.75rem;
-}
-
-.btn-text:hover:not(:disabled) {
-  color: var(--ink);
-}
-
-button:disabled {
-  cursor: default;
-  opacity: 0.4;
-}
-
-.warn {
-  margin: 0.4rem 0;
-  color: var(--danger);
-}
-
-.empty {
-  margin: 0;
-  color: var(--ink-soft);
 }
 
 .queue {

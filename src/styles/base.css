@@ -1,4 +1,4 @@
-/* トークン（:root）、リセット、body、要素の基本、.app シェル */
+/* トークン（:root）、リセット、body、要素の基本、.app シェル、複数のページで使うボタン（.btn-ghost / .btn-text / .btn-primary）と汎用の .warn / .empty */
 
 :root {
   color-scheme: dark;
@@ -64,6 +64,58 @@ select:focus-visible,
   outline-offset: 2px;
 }
 
+.btn-ghost,
+.btn-text {
+  appearance: none;
+}
+
+.btn-ghost {
+  height: 36px;
+  border: 0;
+  border-radius: 18px;
+  background: var(--plum-deep);
+  color: var(--ink);
+  padding: 0 0.9rem;
+  font-weight: 500;
+}
+
+.btn-ghost:hover:not(:disabled) {
+  background: color-mix(in oklch, var(--hover) 70%, var(--gold));
+}
+
+.btn-text {
+  border: 0;
+  background: transparent;
+  color: var(--ink-soft);
+  padding: 0.35rem 0.1rem;
+  margin-block: -0.2rem;
+  font-size: 0.75rem;
+}
+
+.btn-text:hover:not(:disabled) {
+  color: var(--ink);
+}
+
+.btn-primary {
+  appearance: none;
+  height: 36px;
+  border: 0;
+  border-radius: 18px;
+  background: var(--gold);
+  color: var(--bg-deep);
+  padding: 0 1.1rem;
+  font-weight: 600;
+}
+
+.btn-primary:hover:not(:disabled) {
+  filter: brightness(1.08);
+}
+
+button:disabled {
+  cursor: default;
+  opacity: 0.4;
+}
+
 img {
   display: block;
   max-width: 100%;
@@ -80,4 +132,14 @@ main {
 
 main:focus {
   outline: none;
+}
+
+.warn {
+  margin: 0.4rem 0;
+  color: var(--danger);
+}
+
+.empty {
+  margin: 0;
+  color: var(--ink-soft);
 }
