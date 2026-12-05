@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { catalogIndex } from "../src/catalog/index.ts";
-import { buildYearIndex, parseYearPlaylistId, pickRandomSelection, songYear, videosForYear, yearPlaylistId, yearPlaylists } from "../src/components/YearExplore.tsx";
+import { buildYearIndex, parseYearPlaylistId, pickRandomSelection, songYear, videosForYear, yearPlaylistId, yearPlaylists } from "../src/catalog/yearIndex.ts";
 import type { Video } from "../src/storage/types.ts";
 import type { VideoTagging } from "../src/catalog/types.ts";
 
