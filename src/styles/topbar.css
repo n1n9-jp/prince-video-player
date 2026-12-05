@@ -1,4 +1,4 @@
-/* トップバー（.topbar、.wordmark、.yt-search、.mode-toggle） */
+/* トップバー（.topbar、.wordmark、.yt-search、.page-nav、.mode-toggle） */
 
 .topbar {
   position: sticky;
@@ -87,6 +87,12 @@
   background: var(--hover);
 }
 
+/* 編集ページの検索パネルの中では、トップバーの幅と中央寄せを解く */
+.yt-search.in-panel {
+  max-width: none;
+  margin: 0 0 1rem;
+}
+
 .mode-toggle {
   display: flex;
   overflow: hidden;
@@ -112,6 +118,24 @@
 /* overflow: hidden のトグル内で輪郭が切れないよう内側に描く */
 .mode:focus-visible {
   outline-offset: -2px;
+}
+
+.page-nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.85rem 1.1rem;
+  justify-self: end;
+}
+
+.page-nav a {
+  color: var(--ink-soft);
+  font-weight: 500;
+  text-decoration: none;
+}
+
+.page-nav a[aria-current="page"] {
+  color: var(--gold);
+  font-weight: 600;
 }
 
 /* ナビのリンクのタップ領域（余白は負のマージンで相殺して並びを保つ） */

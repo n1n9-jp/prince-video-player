@@ -1,4 +1,4 @@
-/* ブラウズページ（.year-explore*） */
+/* ブラウズページ（.year-explore*、.browse-playlists*、.browse-search*） */
 
 .year-explore {
   min-width: 0;
@@ -127,6 +127,26 @@
 }
 
 .year-explore-library .shelf-head p {
+  margin: 0;
+  color: var(--ink-soft);
+  font-size: 0.8rem;
+}
+
+.browse-playlists {
+  margin-top: 2rem;
+  border-top: 1px solid var(--line);
+  padding-top: 1.2rem;
+}
+
+.browse-playlists-group {
+  margin-top: 0.85rem;
+}
+
+.browse-playlists-group .shelf-head {
+  margin-bottom: 0.75rem;
+}
+
+.browse-playlists-group .shelf-head p {
   margin: 0;
   color: var(--ink-soft);
   font-size: 0.8rem;

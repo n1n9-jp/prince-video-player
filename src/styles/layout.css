@@ -1,4 +1,4 @@
-/* ページの枠（.watch-page / .browse-page / .library-page）、.page-nav、.yt-search.in-panel */
+/* ページの枠（.watch-page / .browse-page / .library-page） */
 
 .watch-page {
   display: grid;
@@ -53,32 +53,4 @@
 /* ミニ表示のあいだ、ページの末尾がミニ表示の枠と操作バーに隠れないよう、下に余白を足す。 */
 .app:has(.stage-player.is-mini) :is(.browse-page, .library-page) {
   padding-bottom: calc(var(--mini-stack) + 1rem);
-}
-
-.page-nav {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.85rem 1.1rem;
-  justify-self: end;
-}
-
-.page-nav a {
-  color: var(--ink-soft);
-  font-weight: 500;
-  text-decoration: none;
-}
-
-.page-nav a[aria-current="page"] {
-  color: var(--gold);
-  font-weight: 600;
-}
-
-.yt-search.in-panel {
-  max-width: none;
-  margin: 0 0 1rem;
-}
-
-.library-load-error p {
-  margin: 0 0 1rem;
-  color: var(--ink);
 }
