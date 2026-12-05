@@ -1,18 +1,30 @@
+import type { MouseEvent } from "react";
 import { hashForPage, type Page } from "../page";
+import type { SaveStatus } from "../storage/useLibrarySync";
 
 type Props = {
   page: Page;
+  save?: SaveStatus;
 };
 
 const links: { page: Page; label: string }[] = [
-  { page: "browse", label: "一覧" },
-  { page: "watch", label: "詳細" },
+  { page: "browse", label: "さがす" },
+  { page: "watch", label: "再生" },
   { page: "library", label: "編集" },
 ];
 
-export function Topbar({ page }: Props) {
+/** Moves focus to <main>. The app uses hash routing, so following the link's own `#main` would switch pages. */
+function skipToMain(event: MouseEvent<HTMLAnchorElement>) {
+  event.preventDefault();
+  document.getElementById("main")?.focus();
+}
+
+export function Topbar({ page, save }: Props) {
   return (
     <header className="topbar">
+      <a className="skip-link" href="#main" onClick={skipToMain}>
+        本文へ移動
+      </a>
       <a className="wordmark" href="#/" aria-label="PrinceTube">
         <span className="mark" aria-hidden="true">
           <svg viewBox="0 0 30 20" width="36" height="24">
@@ -31,6 +43,9 @@ export function Topbar({ page }: Props) {
           </a>
         ))}
       </nav>
+      <p className="save-status" role="status" data-state={save?.state ?? "saved"}>
+        {save?.message}
+      </p>
     </header>
   );
 }

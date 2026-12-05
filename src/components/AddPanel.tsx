@@ -78,6 +78,7 @@ export function AddPanel({
 
   return (
     <section className="shelf">
+      <p className="add-hint">追加した動画は『ライブラリ』タブに並びます。</p>
       <header className="shelf-head">
         <h2>YouTube から探す</h2>
         {youtubeReady === false && (
@@ -131,7 +132,13 @@ export function AddPanel({
                 video={video}
                 onOpen={() => onPlay(video)}
                 actions={
-                  <button type="button" className="btn-text" disabled={saved} onClick={() => onAddToLibrary(video)}>
+                  <button
+                    type="button"
+                    className="btn-text"
+                    disabled={saved}
+                    aria-label={saved ? `${video.title}（保存済）` : `${video.title} をライブラリへ追加`}
+                    onClick={() => onAddToLibrary(video)}
+                  >
                     {saved ? "保存済" : "ライブラリへ"}
                   </button>
                 }

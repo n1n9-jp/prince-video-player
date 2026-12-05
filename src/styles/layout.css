@@ -1,0 +1,56 @@
+/* ページの枠（.watch-page / .browse-page / .library-page） */
+
+.watch-page {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 402px;
+  grid-template-areas:
+    "player list";
+  column-gap: 1.5rem;
+  row-gap: 0.9rem;
+  align-items: start;
+  width: min(1754px, calc(100% - 3rem));
+  margin: 1.5rem auto 2rem;
+}
+
+.browse-page {
+  width: min(1754px, calc(100% - 3rem));
+  margin: 1.5rem auto 2rem;
+}
+
+.library-page {
+  width: min(1754px, calc(100% - 3rem));
+  margin: 1.5rem auto 3rem;
+}
+
+.watch-page .stage-player {
+  grid-area: player;
+}
+
+.watch-page > .playlist-dock {
+  grid-area: list;
+}
+
+.browse-page[hidden],
+.library-page[hidden] {
+  display: none !important;
+}
+
+/*
+ * 再生ページを表示していないとき。.watch-page は hidden にしない（プレーヤーを常に描画し、
+ * ミニ表示で再生を続けるため）。キューだけを隠し、プレーヤーは player.css の
+ * .stage-player.is-mini / .is-idle が扱う。
+ */
+.watch-page.is-away {
+  display: block;
+  width: auto;
+  margin: 0;
+}
+
+.watch-page.is-away > .playlist-dock {
+  display: none;
+}
+
+/* ミニ表示のあいだ、ページの末尾がミニ表示の枠と操作バーに隠れないよう、下に余白を足す。 */
+.app:has(.stage-player.is-mini) :is(.browse-page, .library-page) {
+  padding-bottom: calc(var(--mini-stack) + 1rem);
+}

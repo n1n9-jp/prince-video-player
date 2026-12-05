@@ -1,24 +1,21 @@
 import type { Video } from "../storage/types";
+import { QuotaExceededError, isQuotaExceeded, youtubeErrorMessage, type YoutubeErrorBody } from "./apiError";
 import { keepCueable } from "./iframePlayer";
+import { parseChannelRef, type ChannelRef } from "./parse";
+import { getCachedSearch, putCachedSearch } from "./searchCache";
 
-const SEARCH_CACHE_KEY = "prince-video-player:search:v4";
-const VIDEO_ID_RE = /^[a-zA-Z0-9_-]{11}$/;
+export { parseVideoId } from "./parse";
+
 const YOUTUBE_API_BASE = "/api/youtube";
 
-type SearchCache = Record<string, Video[]>;
+const localApiKey = import.meta.env?.DEV ? (import.meta.env.VITE_YOUTUBE_API_KEY?.trim() ?? "") : "";
 
-const localApiKey = import.meta.env.DEV ? (import.meta.env.VITE_YOUTUBE_API_KEY?.trim() ?? "") : "";
-
-export function hasLocalApiKey(): boolean {
+function hasLocalApiKey(): boolean {
   return localApiKey.length > 0;
 }
 
 let configuredCache: boolean | null = hasLocalApiKey() ? true : null;
 let configuredInflight: Promise<boolean> | null = null;
-
-export function hasApiKey(): boolean {
-  return hasLocalApiKey() || configuredCache === true;
-}
 
 export async function youtubeConfigured(): Promise<boolean> {
   if (hasLocalApiKey()) return true;
@@ -37,17 +34,6 @@ export async function youtubeConfigured(): Promise<boolean> {
       });
   }
   return configuredInflight;
-}
-
-type YoutubeErrorBody = {
-  error?: { message?: string } | string;
-};
-
-function youtubeErrorMessage(body: YoutubeErrorBody, status: number, fallback: string): string {
-  const error = body.error;
-  if (typeof error === "string" && error.trim()) return error;
-  if (error && typeof error === "object" && error.message?.trim()) return error.message;
-  return `${fallback}（${status}）`;
 }
 
 async function fetchYoutube(resource: string, params: Record<string, string>): Promise<unknown> {
@@ -73,81 +59,14 @@ async function fetchJson(url: string): Promise<unknown> {
   }
   if (!res.ok) {
     const parsed = (body && typeof body === "object" ? body : {}) as YoutubeErrorBody;
+    if (isQuotaExceeded(res.status, parsed)) throw new QuotaExceededError();
     throw new Error(youtubeErrorMessage(parsed, res.status, "YouTube API の呼び出しに失敗しました"));
   }
   return body;
 }
 
-export function thumbnailUrl(videoId: string): string {
+function thumbnailUrl(videoId: string): string {
   return `https://i.ytimg.com/vi/${videoId}/mqdefault.jpg`;
-}
-
-export function parseVideoId(input: string): string | null {
-  const trimmed = input.trim();
-  if (VIDEO_ID_RE.test(trimmed)) return trimmed;
-  try {
-    const url = new URL(trimmed);
-    if (url.hostname === "youtu.be") {
-      const id = url.pathname.split("/").filter(Boolean)[0];
-      return id && VIDEO_ID_RE.test(id) ? id : null;
-    }
-    if (url.hostname.endsWith("youtube.com")) {
-      const v = url.searchParams.get("v");
-      if (v && VIDEO_ID_RE.test(v)) return v;
-      const parts = url.pathname.split("/").filter(Boolean);
-      if ((parts[0] === "embed" || parts[0] === "shorts" || parts[0] === "live") && parts[1] && VIDEO_ID_RE.test(parts[1])) {
-        return parts[1];
-      }
-    }
-  } catch {
-    return null;
-  }
-  return null;
-}
-
-const CHANNEL_ID_RE = /^UC[a-zA-Z0-9_-]{22}$/;
-
-type ChannelRef = { type: "id" | "handle" | "username"; value: string };
-
-export function parseChannelRef(input: string): ChannelRef | null {
-  const trimmed = input.trim();
-  if (!trimmed) return null;
-  if (CHANNEL_ID_RE.test(trimmed)) return { type: "id", value: trimmed };
-  if (trimmed.startsWith("@") && trimmed.length > 1) return { type: "handle", value: trimmed };
-  try {
-    const url = new URL(trimmed);
-    if (!url.hostname.endsWith("youtube.com")) return null;
-    const parts = url.pathname.split("/").filter(Boolean);
-    if (parts[0] === "channel" && parts[1] && CHANNEL_ID_RE.test(parts[1])) {
-      return { type: "id", value: parts[1] };
-    }
-    if (parts[0]?.startsWith("@") && parts[0].length > 1) {
-      return { type: "handle", value: parts[0] };
-    }
-    if (parts[0] === "user" && parts[1]) return { type: "username", value: parts[1] };
-    if ((parts[0] === "c" || parts[0] === "handle") && parts[1]) {
-      return { type: "handle", value: parts[1].startsWith("@") ? parts[1] : `@${parts[1]}` };
-    }
-  } catch {
-    return null;
-  }
-  return null;
-}
-
-function loadCache(): SearchCache {
-  try {
-    const raw = localStorage.getItem(SEARCH_CACHE_KEY);
-    if (!raw) return {};
-    const parsed = JSON.parse(raw) as unknown;
-    if (!parsed || typeof parsed !== "object") return {};
-    return parsed as SearchCache;
-  } catch {
-    return {};
-  }
-}
-
-function saveCache(cache: SearchCache): void {
-  localStorage.setItem(SEARCH_CACHE_KEY, JSON.stringify(cache));
 }
 
 function cacheKey(query: string): string {
@@ -221,39 +140,58 @@ async function searchPage(query: string, pageToken?: string): Promise<SearchPage
   };
 }
 
-async function ingest(raw: Video[], seen: Set<string>): Promise<Video[]> {
+type Ingested = {
+  videos: Video[];
+  /** 埋め込み可否を確認できなかった動画があった。 */
+  unverified: boolean;
+};
+
+async function ingest(raw: Video[], seen: Set<string>): Promise<Ingested> {
   const fresh = raw.filter((video) => !looksUnembeddable(video) && !seen.has(video.id));
   for (const video of fresh) seen.add(video.id);
-  return keepCueable(await keepEmbeddable(fresh));
+  const checked = await keepEmbeddable(fresh);
+  return { videos: await keepCueable(checked.videos), unverified: checked.unverified };
 }
 
-async function collectPlayable(query: string): Promise<Video[]> {
+type Collected = {
+  videos: Video[];
+  /** 確認できなかった動画を含むため、検索キャッシュに保存してはならない。 */
+  unverified: boolean;
+};
+
+async function collectPlayable(query: string): Promise<Collected> {
   const seen = new Set<string>();
   const first = await searchPage(query);
-  let videos = await ingest(first.videos, seen);
+  const firstIngested = await ingest(first.videos, seen);
+  let videos = firstIngested.videos;
+  let unverified = firstIngested.unverified;
   if (videos.length < 12 && first.nextPageToken) {
     const second = await searchPage(query, first.nextPageToken);
-    videos = mergeVideos([videos, await ingest(second.videos, seen)]);
+    const ingested = await ingest(second.videos, seen);
+    videos = mergeVideos([videos, ingested.videos]);
+    unverified = unverified || ingested.unverified;
   }
   const liveQuery = `${query} live`;
   if (videos.length < 12 && cacheKey(liveQuery) !== cacheKey(query)) {
     const live = await searchPage(liveQuery);
-    videos = mergeVideos([videos, await ingest(live.videos, seen)]);
+    const ingested = await ingest(live.videos, seen);
+    videos = mergeVideos([videos, ingested.videos]);
+    unverified = unverified || ingested.unverified;
   }
-  return videos;
+  return { videos, unverified };
 }
 
 export async function searchVideos(query: string, unplayableIds: string[] = []): Promise<Video[]> {
   const key = cacheKey(query);
   if (!key) return [];
-  const cache = loadCache();
-  const cached = cache[key];
+  const cached = getCachedSearch(key);
   const blocked = new Set(unplayableIds);
   if (cached) return cached.filter((video) => !blocked.has(video.id));
 
-  const videos = await collectPlayable(query.trim());
-  cache[key] = videos;
-  saveCache(cache);
+  const { videos, unverified } = await collectPlayable(query.trim());
+  // 0 件は一時的な失敗や確認漏れの可能性があるため保存せず、次回また問い合わせる。
+  // 確認できなかった動画を含む結果も、一時的な失敗を有効期間のあいだ使い続けないよう保存しない。
+  if (videos.length > 0 && !unverified) putCachedSearch(key, videos);
   return videos.filter((video) => !blocked.has(video.id));
 }
 
@@ -262,9 +200,16 @@ type StatusItem = {
   status?: { embeddable?: boolean };
 };
 
-async function keepEmbeddable(videos: Video[]): Promise<Video[]> {
-  if (videos.length === 0) return videos;
+type EmbeddableCheck = {
+  videos: Video[];
+  /** 確認の呼び出しが失敗し、確認しないまま残した動画があった。 */
+  unverified: boolean;
+};
+
+async function keepEmbeddable(videos: Video[]): Promise<EmbeddableCheck> {
+  if (videos.length === 0) return { videos, unverified: false };
   const kept: Video[] = [];
+  let unverified = false;
   for (let i = 0; i < videos.length; i += 50) {
     const group = videos.slice(i, i + 50);
     try {
@@ -276,11 +221,15 @@ async function keepEmbeddable(videos: Video[]): Promise<Video[]> {
         (body.items ?? []).filter((item) => item.id && item.status?.embeddable).map((item) => item.id as string),
       );
       kept.push(...group.filter((video) => allowed.has(video.id)));
-    } catch {
+    } catch (err) {
+      // 割り当て超過は握りつぶさない。確認していない動画が検索結果としてキャッシュされるのを防ぐ。
+      if (err instanceof QuotaExceededError) throw err;
+      // 確認できなかった動画は残す（再生時のエラー処理が埋め込み不可を検出する）が、呼び出し元へ知らせる。
+      unverified = true;
       kept.push(...group);
     }
   }
-  return kept;
+  return { videos: kept, unverified };
 }
 
 type VideosListItem = {
@@ -398,6 +347,7 @@ export async function fetchChannelUploads(
   }
   const { title, uploadsId } = await resolveUploads(ref);
   const blocked = new Set(unplayableIds);
-  const videos = (await keepEmbeddable(await listUploads(uploadsId))).filter((video) => !blocked.has(video.id));
+  const { videos: embeddable } = await keepEmbeddable(await listUploads(uploadsId));
+  const videos = embeddable.filter((video) => !blocked.has(video.id));
   return { title, videos };
 }

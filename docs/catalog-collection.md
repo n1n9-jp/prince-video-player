@@ -1,6 +1,6 @@
 # 楽曲・セットリストの収集
 
-Prince Lounge の曲名・アルバム・公演セットリストは、**実行時 API ではなくリポジトリ内の JSON** である。YouTube 動画そのもの（ライブラリ）とは別物で、ライブラリは Cloudflare KV、カタログは git に置く。
+PrinceTube の曲名・アルバム・公演セットリストは、**実行時 API ではなくリポジトリ内の JSON** である。YouTube 動画そのもの（ライブラリ）とは別物で、ライブラリは Cloudflare KV、カタログは git に置く。
 
 いまコミットされている規模の目安: 公式曲を中心に約 580 曲、リリース約 170、公演セットリストはスターター用に 5 本（うち 4 本に曲順あり）。公演を増やすときは overlays を足してビルドする。
 
@@ -39,13 +39,13 @@ npm run catalog:import
 
 中身は `node scripts/import-musicbrainz.mjs` のあと `node scripts/build-catalog.mjs`。MusicBrainz は 1 リクエストあたり約 1.1 秒空ける。初回は数分かかる。キャッシュがあれば import はキャッシュを使う。
 
-キャッシュを使わず overlays だけ反映する:
+MusicBrainz の再取得をせず overlays だけ反映する。`scripts/.cache` が必要で、無いときは何も書き込まずに終了するので、先に `npm run catalog:import` を実行する:
 
 ```
 npm run catalog:build
 ```
 
-タイトル照合がスターター動画で壊れていないか:
+テスト（`scripts/test-*.ts` をすべて実行する。タイトル照合がスターター動画で壊れていないかも含む）:
 
 ```
 npm test
@@ -62,6 +62,7 @@ npm test
 - アーティスト MBID: `070d193a-845c-479f-980e-bef15710653e`
 - `status=official` の album / single / ep
 - Live・Remix・Demo などの secondary type は捨てる
+- Compilation / Soundtrack の secondary type を持つものは、リリースの種別 `compilation` / `soundtrack` として残る
 - 同一 release-group は代表盤を 1 枚にする（US 盤寄り、deluxe / remaster は減点）
 - 曲名から live/remix 括弧を落として正規化し、スラッグを `song.id` にする
 - `kind` はすべて `official`

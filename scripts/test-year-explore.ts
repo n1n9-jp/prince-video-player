@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { catalogIndex } from "../src/catalog/index.ts";
-import { buildYearIndex, parseYearPlaylistId, pickRandomSelection, songYear, videosForYear, yearPlaylistId, yearPlaylists } from "../src/components/YearExplore.tsx";
+import { buildYearIndex, parseYearPlaylistId, pickRandomSelection, songYear, videosForYear, yearPlaylistId } from "../src/catalog/yearIndex.ts";
 import type { Video } from "../src/storage/types.ts";
 import type { VideoTagging } from "../src/catalog/types.ts";
 
@@ -50,13 +50,6 @@ assert.deepEqual(videosForYear(index, 1985), []);
 assert.equal(yearPlaylistId(1984), "year-1984");
 assert.equal(parseYearPlaylistId("year-1984"), 1984);
 assert.equal(parseYearPlaylistId("live"), null);
-
-const auto = yearPlaylists(index, videos, []);
-assert.equal(auto.length, 1);
-assert.equal(auto[0]?.id, "year-1984");
-assert.equal(auto[0]?.name, "1984年");
-assert.deepEqual(auto[0]?.videoIds, ["a", "b"]);
-assert.equal(yearPlaylists(index, videos, ["a", "b"]).length, 0);
 
 assert.equal(buildYearIndex({}, { a: tagging("when-doves-cry") }).bars.length, 0);
 

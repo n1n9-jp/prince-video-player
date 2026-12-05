@@ -9,8 +9,8 @@ type Props = {
 export function PlaylistCard({ title, meta, thumbnailUrl, active, onOpen }: Props) {
   return (
     <article className={`video-card playlist-card${active ? " on" : ""}`}>
-      <button type="button" className="video-thumb" onClick={onOpen}>
-        {thumbnailUrl ? <img src={thumbnailUrl} alt="" /> : <span className="playlist-card-empty" />}
+      <button type="button" className="video-thumb" aria-label={title} onClick={onOpen}>
+        {thumbnailUrl ? <img src={thumbnailUrl} alt="" loading="lazy" decoding="async" /> : <span className="playlist-card-empty" />}
       </button>
       <div className="video-card-body">
         <h3>

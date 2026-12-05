@@ -12,7 +12,7 @@
     "typecheck": "tsc --noEmit && wrangler types && tsc --noEmit -p worker/tsconfig.json",
     "catalog:import": "node scripts/import-musicbrainz.mjs && node scripts/build-catalog.mjs",
     "catalog:build": "node scripts/build-catalog.mjs",
-    "test": "npx --yes tsx scripts/test-match.ts && npx --yes tsx scripts/test-storage.ts && npx --yes tsx scripts/test-youtube-proxy.ts && npx --yes tsx scripts/test-year-explore.ts"
+    "test": "node scripts/run-tests.mjs"
   },
   "license": "ISC",
   "dependencies": {
@@ -25,6 +25,7 @@
     "@types/react-dom": "^19.2.4",
     "@types/youtube": "^0.1.2",
     "@vitejs/plugin-react": "^6.0.5",
+    "tsx": "^4.23.15",
     "typescript": "^7.0.2",
     "vite": "^8.2.0",
     "wrangler": "^4.125.0"

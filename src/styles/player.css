@@ -1,0 +1,235 @@
+/* プレイヤー（.stage-player、ミニ表示の .mini-bar、.player-frame、.video-below、.skip-notice） */
+
+.stage-player {
+  min-width: 0;
+}
+
+/*
+ * ミニ表示（.is-mini）と待機（.is-idle）。
+ * iframe の DOM 上の位置は変えず、クラスの切り替えだけで表示を変える（DOM を動かすと
+ * iframe が再読み込みされ、再生位置が 0 に戻る）。
+ * position: fixed の基準を画面にするため、.app / .watch-page / .stage-player / .player-frame
+ * とその祖先に transform・filter・contain: paint・will-change: transform を足さないこと
+ * （足すと、ミニ表示がその祖先を基準に配置され、画面の隅に固定されない）。
+ * YouTube の要件: 表示領域は 200×200px 以上、プレーヤーの手前に他の要素を重ねない
+ * （操作バーは枠の外に置く）。
+ */
+:root {
+  --mini-gap: 16px;
+  --mini-width: 356px;
+  --mini-height: 200px;
+  --mini-bar: 44px;
+  /* 画面の下端からミニ表示の枠の上端まで */
+  --mini-stack: calc(var(--mini-gap) + var(--mini-bar) + 8px + var(--mini-height));
+}
+
+.stage-player.is-idle {
+  display: none;
+}
+
+.stage-player.is-mini .player-frame {
+  position: fixed;
+  right: var(--mini-gap);
+  bottom: calc(var(--mini-gap) + var(--mini-bar) + 8px);
+  z-index: 40;
+  width: var(--mini-width);
+  height: var(--mini-height);
+  aspect-ratio: auto;
+  box-shadow: 0 10px 30px oklch(0% 0 0 / 0.55);
+}
+
+.stage-player:is(.is-mini, .is-idle) .video-below {
+  display: none;
+}
+
+.mini-bar {
+  position: fixed;
+  right: var(--mini-gap);
+  bottom: var(--mini-gap);
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  width: var(--mini-width);
+  height: var(--mini-bar);
+  padding: 0 0.4rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--raised);
+  box-shadow: 0 10px 30px oklch(0% 0 0 / 0.55);
+}
+
+.mini-bar .btn-ghost {
+  flex: none;
+  height: 30px;
+  padding: 0 0.65rem;
+  font-size: 0.8rem;
+}
+
+.mini-bar .mini-resume {
+  background: var(--gold);
+  color: var(--bg-deep);
+}
+
+/* 操作バーの題名（ボタン）。再生中のキューの名前（あれば）を、題名の上に小さく出す。 */
+.mini-title {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  justify-content: center;
+  align-self: stretch;
+  min-width: 0;
+  overflow: hidden;
+  border: 0;
+  padding: 0 0.3rem;
+  background: transparent;
+  color: var(--ink);
+  font-size: 0.8rem;
+  font-weight: 500;
+  line-height: 1.2;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mini-title:hover {
+  color: var(--gold);
+  text-decoration: underline;
+  text-underline-offset: 0.15em;
+}
+
+.player-frame {
+  position: relative;
+  overflow: hidden;
+  aspect-ratio: 16 / 9;
+  border-radius: var(--radius);
+  background: #000;
+}
+
+.player-host,
+.player-host iframe {
+  width: 100%;
+  height: 100%;
+  border: 0;
+}
+
+.player-overlay {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+}
+
+.player-poster {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  filter: brightness(0.45);
+}
+
+.player-empty {
+  margin: 0;
+  padding: 1rem;
+  color: var(--ink-soft);
+}
+
+.yt-play {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.55rem;
+  border: 0;
+  border-radius: 999px;
+  padding: 0.55rem 1.05rem 0.55rem 0.7rem;
+  background: var(--gold);
+  color: var(--bg-deep);
+  font-weight: 700;
+}
+
+.yt-play:hover {
+  filter: brightness(1.06);
+}
+
+.yt-play-icon {
+  display: grid;
+  place-items: center;
+  width: 2.4rem;
+  height: 2.4rem;
+  border-radius: 999px;
+  background: var(--bg-deep);
+  color: var(--gold);
+}
+
+.video-below {
+  padding: 1.05rem 0.15rem 0;
+}
+
+.video-title {
+  margin: 0 0 0.85rem;
+  font-size: 1.25rem;
+  font-weight: 700;
+  line-height: 1.35;
+}
+
+.video-title.muted {
+  color: var(--ink-soft);
+  font-weight: 500;
+}
+
+.video-title a {
+  color: inherit;
+  text-decoration: none;
+}
+
+.video-title a:hover {
+  text-decoration: underline;
+  text-underline-offset: 0.15em;
+}
+
+.video-owner {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.channel-avatar {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 999px;
+  background: color-mix(in oklch, var(--plum) 70%, var(--gold));
+  color: var(--ink);
+  font-weight: 700;
+}
+
+.channel-name {
+  margin: 0;
+  font-weight: 500;
+}
+
+.channel-sub {
+  margin: 0.1rem 0 0;
+  color: var(--ink-soft);
+  font-size: 0.78rem;
+}
+
+.skip-notice {
+  margin: 0.7rem 0 0;
+  color: var(--gold);
+}
+
+.mini-source,
+.mini-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mini-source {
+  color: var(--gold);
+  font-size: 0.66rem;
+  font-weight: 500;
+}

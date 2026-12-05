@@ -20,20 +20,15 @@ export type Playlist = {
 export type AppState = {
   videos: Record<string, Video>;
   playlists: Playlist[];
+  /** 編集ページで選んでいるプレイリスト（追加先）。再生のキューとは関係しない。 */
   activePlaylistId: string | null;
   watchCounts: Record<string, number>;
   playMode: PlayMode;
   currentVideoId: string | null;
   unplayableIds: string[];
   autoplayNext: boolean;
-  starterVersion: number;
   videoTags: Record<string, VideoTagging>;
   dataRev: number;
-};
-
-export type Store = {
-  load(): AppState;
-  save(state: AppState, options?: { force?: boolean }): void;
 };
 
 export function emptyState(): AppState {
@@ -47,7 +42,6 @@ export function emptyState(): AppState {
     currentVideoId: null,
     unplayableIds: [],
     autoplayNext: true,
-    starterVersion: 0,
     videoTags: {},
     dataRev: 0,
   };
@@ -66,18 +60,5 @@ export function dropFromPlaylists(state: AppState, videoId: string): AppState {
       ...playlist,
       videoIds: playlist.videoIds.filter((id) => id !== videoId),
     })),
-  };
-}
-
-export function stripUnplayableFromPlaylists(state: AppState): AppState {
-  if (state.unplayableIds.length === 0) return state;
-  const blocked = new Set(state.unplayableIds);
-  return {
-    ...state,
-    playlists: state.playlists.map((playlist) => ({
-      ...playlist,
-      videoIds: playlist.videoIds.filter((id) => !blocked.has(id)),
-    })),
-    currentVideoId: state.currentVideoId && blocked.has(state.currentVideoId) ? null : state.currentVideoId,
   };
 }

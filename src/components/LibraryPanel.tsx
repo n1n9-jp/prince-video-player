@@ -1,61 +1,48 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { catalogIndex } from "../catalog";
-import { foldTitle } from "../catalog/normalize";
 import type { VideoTagging } from "../catalog/types";
-import type { Video } from "../storage/types";
+import { buildSearchIndex, searchVideos, type KindFilter } from "../library/search";
+import type { Playlist, Video } from "../storage/types";
 import { VideoCard } from "./VideoCard";
 
-type KindFilter = "all" | "official" | "live" | "unreleased" | "cover";
+const PAGE_SIZE = 60;
 
 type Props = {
   videos: Video[];
+  playlists: Playlist[];
+  activePlaylistId: string | null;
   playlistIds: Set<string>;
   unplayableIds: string[];
   watchCounts: Record<string, number>;
   videoTags: Record<string, VideoTagging>;
+  onSelectPlaylist: (id: string) => void;
   onPlay: (video: Video) => void;
   onAddToPlaylist: (videoId: string) => void;
   onRemoveFromLibrary: (videoId: string) => void;
+  onClearUnplayable: (videoId: string) => void;
   onAddSongTag: (videoId: string, songId: string) => void;
   onRemoveSongTag: (videoId: string, songId: string) => void;
 };
 
-function matchesFilter(tagging: VideoTagging | undefined, kind: KindFilter): boolean {
-  if (kind === "all") return true;
-  if (!tagging) return false;
-  if (kind === "live") return Boolean(tagging.concertId);
-  return tagging.songIds.some((id) => {
-    const song = catalogIndex.songsById.get(id);
-    if (!song) return false;
-    if (kind === "unreleased") return song.kind === "unreleased";
-    if (kind === "cover") return song.kind === "cover";
-    return song.kind === "official" || song.kind === "laterReleased";
-  });
-}
-
-function matchesHay(hay: string, folded: string, raw: string): boolean {
-  const tokens = raw.trim().toLowerCase().split(/\s+/).filter(Boolean);
-  if (tokens.length === 0) return true;
-  return tokens.every((token) => {
-    if (hay.includes(token)) return true;
-    const foldedToken = foldTitle(token);
-    return foldedToken.length > 0 && folded.includes(foldedToken);
-  });
-}
-
 export function LibraryPanel({
   videos,
+  playlists,
+  activePlaylistId,
   playlistIds,
   unplayableIds,
   watchCounts,
   videoTags,
+  onSelectPlaylist,
   onPlay,
   onAddToPlaylist,
   onRemoveFromLibrary,
+  onClearUnplayable,
   onAddSongTag,
   onRemoveSongTag,
 }: Props) {
   const blocked = useMemo(() => new Set(unplayableIds), [unplayableIds]);
+  const target = playlists.find((playlist) => playlist.id === activePlaylistId);
+  const hasTarget = target !== undefined;
   const [kind, setKind] = useState<KindFilter>("all");
   const [query, setQuery] = useState("");
   const [applied, setApplied] = useState("");
@@ -67,31 +54,44 @@ export function LibraryPanel({
     return () => window.clearTimeout(timer);
   }, [query]);
 
-  const searchIndex = useMemo(
-    () =>
-      videos.map((video) => {
-        const tagging = videoTags[video.id];
-        const concert = tagging?.concertId ? catalogIndex.concertsById.get(tagging.concertId) : undefined;
-        const songTitles = (tagging?.songIds ?? []).map((id) => catalogIndex.songsById.get(id)?.title ?? "");
-        const fields = [video.title, video.channelTitle, video.id, ...songTitles, ...(concert?.aliases ?? [])].join(" ");
-        return { video, tagging, hay: fields.toLowerCase(), folded: foldTitle(fields) };
-      }),
-    [videos, videoTags],
-  );
+  const searchIndex = useMemo(() => buildSearchIndex(videos, videoTags, catalogIndex), [videos, videoTags]);
 
   const visible = useMemo(
     () =>
-      searchIndex
-        .filter(({ video, tagging, hay, folded }) => {
-          const listed = playlistIds.has(video.id);
-          const unplayable = blocked.has(video.id);
-          if (!showListed && listed) return false;
-          if (!showUnplayable && unplayable) return false;
-          return matchesFilter(tagging, kind) && matchesHay(hay, folded, applied);
-        })
-        .map(({ video }) => video),
+      searchVideos(
+        searchIndex,
+        { query: applied, kind, showListed, showUnplayable, playlistIds, blockedIds: blocked },
+        catalogIndex,
+      ),
     [searchIndex, playlistIds, blocked, showListed, showUnplayable, kind, applied],
   );
+
+  const [limit, setLimit] = useState(PAGE_SIZE);
+  // Back to the first page whenever the filter changes (state adjusted during render).
+  const filterKey = `${applied}\u0000${kind}\u0000${showListed}\u0000${showUnplayable}`;
+  const [prevFilterKey, setPrevFilterKey] = useState(filterKey);
+  if (prevFilterKey !== filterKey) {
+    setPrevFilterKey(filterKey);
+    setLimit(PAGE_SIZE);
+  }
+
+  const shown = useMemo(() => visible.slice(0, limit), [visible, limit]);
+  const hasMore = visible.length > shown.length;
+
+  const sentinelRef = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    const node = sentinelRef.current;
+    if (!hasMore || !node || typeof IntersectionObserver === "undefined") return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) setLimit((value) => value + PAGE_SIZE);
+      },
+      { rootMargin: "0px 0px 800px 0px" },
+    );
+    observer.observe(node);
+    return () => observer.disconnect();
+    // shown.length is a dependency so the observer re-arms after each page and fires again if the sentinel is still near.
+  }, [hasMore, shown.length]);
 
   return (
     <section className="shelf">
@@ -103,6 +103,27 @@ export function LibraryPanel({
         </p>
       </header>
       <div className="library-filters">
+        <div className="library-target">
+          <label htmlFor="library-target-select" className="library-target-label">
+            追加先
+          </label>
+          <select
+            id="library-target-select"
+            value={hasTarget ? (activePlaylistId ?? "") : ""}
+            onChange={(event) => onSelectPlaylist(event.target.value)}
+          >
+            {hasTarget ? null : (
+              <option value="" disabled>
+                選んでください
+              </option>
+            )}
+            {playlists.map((playlist) => (
+              <option key={playlist.id} value={playlist.id}>
+                {playlist.name}
+              </option>
+            ))}
+          </select>
+        </div>
         <input
           value={query}
           autoComplete="off"
@@ -140,42 +161,73 @@ export function LibraryPanel({
       ) : visible.length === 0 ? (
         <p className="empty">条件に合う動画がありません。</p>
       ) : (
-        <div className="video-grid">
-          {visible.map((video) => {
-            const inPlaylist = playlistIds.has(video.id);
-            const unplayable = blocked.has(video.id);
-            const count = watchCounts[video.id] ?? 0;
-            return (
-              <VideoCard
-                key={video.id}
-                video={video}
-                tagging={videoTags[video.id]}
-                editableTags
-                meta={unplayable ? "埋込不可" : count > 0 ? `視聴 ${count} 回` : undefined}
-                onOpen={() => {
-                  if (!unplayable) onPlay(video);
-                }}
-                onAddSong={(songId) => onAddSongTag(video.id, songId)}
-                onRemoveSong={(songId) => onRemoveSongTag(video.id, songId)}
-                actions={
-                  <>
-                    <button
-                      type="button"
-                      className="btn-text"
-                      disabled={inPlaylist || unplayable}
-                      onClick={() => onAddToPlaylist(video.id)}
-                    >
-                      {unplayable ? "埋込不可" : inPlaylist ? "リスト済" : "リストへ"}
-                    </button>
-                    <button type="button" className="btn-text" onClick={() => onRemoveFromLibrary(video.id)}>
-                      削除
-                    </button>
-                  </>
-                }
-              />
-            );
-          })}
-        </div>
+        <>
+          <div className="video-grid">
+            {shown.map((video) => {
+              const inPlaylist = playlistIds.has(video.id);
+              const unplayable = blocked.has(video.id);
+              const count = watchCounts[video.id] ?? 0;
+              return (
+                <VideoCard
+                  key={video.id}
+                  video={video}
+                  tagging={videoTags[video.id]}
+                  editableTags
+                  meta={unplayable ? "埋込不可" : count > 0 ? `視聴 ${count} 回` : undefined}
+                  onOpen={() => {
+                    if (!unplayable) onPlay(video);
+                  }}
+                  onAddSong={(songId) => onAddSongTag(video.id, songId)}
+                  onRemoveSong={(songId) => onRemoveSongTag(video.id, songId)}
+                  actions={
+                    <>
+                      <button
+                        type="button"
+                        className="btn-text"
+                        disabled={inPlaylist || unplayable || !hasTarget}
+                        aria-label={
+                          unplayable
+                            ? `${video.title} は埋込不可のため追加できません`
+                            : inPlaylist
+                              ? `${video.title} は追加済み`
+                              : `${video.title} をリストへ追加${target ? `（${target.name}）` : ""}`
+                        }
+                        onClick={() => onAddToPlaylist(video.id)}
+                      >
+                        {unplayable ? "埋込不可" : inPlaylist ? "追加済み" : "リストへ追加"}
+                      </button>
+                      {unplayable ? (
+                        <button
+                          type="button"
+                          className="btn-text"
+                          aria-label={`${video.title} の埋込不可を解除`}
+                          onClick={() => onClearUnplayable(video.id)}
+                        >
+                          埋込不可を解除
+                        </button>
+                      ) : null}
+                      <button
+                        type="button"
+                        className="btn-text"
+                        aria-label={`${video.title} をライブラリから削除`}
+                        onClick={() => onRemoveFromLibrary(video.id)}
+                      >
+                        削除
+                      </button>
+                    </>
+                  }
+                />
+              );
+            })}
+          </div>
+          {hasMore ? (
+            <div ref={sentinelRef} className="library-more">
+              <button type="button" className="btn-ghost" onClick={() => setLimit((value) => value + PAGE_SIZE)}>
+                さらに表示（残り {visible.length - shown.length} 本）
+              </button>
+            </div>
+          ) : null}
+        </>
       )}
     </section>
   );

@@ -17,8 +17,8 @@ type Props = {
 export function VideoCard({ video, meta, tagging, editableTags, actions, onOpen, onAddSong, onRemoveSong }: Props) {
   return (
     <article className="video-card">
-      <button type="button" className="video-thumb" onClick={onOpen}>
-        <img src={video.thumbnailUrl} alt="" />
+      <button type="button" className="video-thumb" aria-label={video.title} onClick={onOpen}>
+        <img src={video.thumbnailUrl} alt="" loading="lazy" decoding="async" />
       </button>
       <div className="video-card-body">
         <h3>

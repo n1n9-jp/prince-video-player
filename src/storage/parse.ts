@@ -1,10 +1,10 @@
 import type { VideoTagging } from "../catalog/types";
 import { STARTER_VIDEOS } from "./seed";
-import { emptyState, type AppState, type PlayMode, type Playlist, type Video } from "./types";
+import type { AppState, PlayMode, Playlist, Video } from "./types";
 
 const STARTER_IDS = new Set(STARTER_VIDEOS.map((video) => video.id));
 
-export function uniqueIds(ids: string[]): string[] {
+function uniqueIds(ids: string[]): string[] {
   const seen = new Set<string>();
   const out: string[] = [];
   for (const id of ids) {
@@ -111,81 +111,18 @@ export function parseState(raw: unknown): AppState | null {
     currentVideoId: typeof s.currentVideoId === "string" ? s.currentVideoId : null,
     unplayableIds,
     autoplayNext: s.autoplayNext === false ? false : true,
-    starterVersion: typeof s.starterVersion === "number" && Number.isFinite(s.starterVersion) ? s.starterVersion : 0,
     videoTags,
     dataRev: typeof s.dataRev === "number" && Number.isFinite(s.dataRev) && s.dataRev >= 0 ? Math.floor(s.dataRev) : 0,
   };
 }
 
-export function playlistItemCount(state: AppState): number {
-  return state.playlists.reduce((sum, playlist) => sum + playlist.videoIds.length, 0);
-}
-
-export function videoCount(state: AppState): number {
+function videoCount(state: AppState): number {
   return Object.keys(state.videos).length;
-}
-
-export function richness(state: AppState): number {
-  return videoCount(state) * 1000 + playlistItemCount(state) * 10 + state.playlists.length;
 }
 
 export function isStarterShaped(state: AppState): boolean {
   const ids = Object.keys(state.videos);
   return ids.length <= STARTER_VIDEOS.length && ids.every((id) => STARTER_IDS.has(id));
-}
-
-export function mergeStates(base: AppState, incoming: AppState): AppState {
-  const videos = { ...base.videos, ...incoming.videos };
-  const playlistsById = new Map<string, Playlist>();
-  for (const playlist of [...base.playlists, ...incoming.playlists]) {
-    const existing = playlistsById.get(playlist.id);
-    if (!existing) {
-      playlistsById.set(playlist.id, { ...playlist, videoIds: uniqueIds(playlist.videoIds) });
-      continue;
-    }
-    playlistsById.set(playlist.id, {
-      ...existing,
-      name: playlist.name || existing.name,
-      videoIds: uniqueIds([...existing.videoIds, ...playlist.videoIds]),
-    });
-  }
-  const watchCounts = { ...base.watchCounts };
-  for (const [id, count] of Object.entries(incoming.watchCounts)) {
-    watchCounts[id] = Math.max(watchCounts[id] ?? 0, count);
-  }
-  const videoTags = { ...base.videoTags };
-  for (const [id, tagging] of Object.entries(incoming.videoTags)) {
-    const current = videoTags[id];
-    if (!current || tagging.source === "manual" || current.source !== "manual") videoTags[id] = tagging;
-  }
-  return {
-    videos,
-    playlists: [...playlistsById.values()],
-    activePlaylistId: incoming.activePlaylistId ?? base.activePlaylistId,
-    watchCounts,
-    playMode: incoming.playMode ?? base.playMode,
-    currentVideoId: incoming.currentVideoId ?? base.currentVideoId,
-    unplayableIds: uniqueIds([...base.unplayableIds, ...incoming.unplayableIds]),
-    autoplayNext: incoming.autoplayNext,
-    starterVersion: Math.max(base.starterVersion, incoming.starterVersion),
-    videoTags,
-    dataRev: Math.max(base.dataRev, incoming.dataRev),
-  };
-}
-
-export function withPlaylist(state: AppState): AppState {
-  if (state.playlists.length === 0) {
-    const fresh = emptyState();
-    return {
-      ...state,
-      playlists: fresh.playlists,
-      activePlaylistId: fresh.activePlaylistId,
-    };
-  }
-  if (!state.activePlaylistId || !state.playlists.some((p) => p.id === state.activePlaylistId)) {
-    return { ...state, activePlaylistId: state.playlists[0]?.id ?? null };
-  }
-  return state;
 }
 
 export function isDangerousReplace(existing: AppState, incoming: AppState): boolean {
@@ -195,24 +132,4 @@ export function isDangerousReplace(existing: AppState, incoming: AppState): bool
   if (isStarterShaped(incoming) && (!isStarterShaped(existing) || before > after)) return true;
   if (before >= 8 && after < Math.ceil(before * 0.5)) return true;
   return false;
-}
-
-export function pickCanonical(...states: Array<AppState | null | undefined>): AppState | null {
-  const present = states.filter((state): state is AppState => Boolean(state));
-  const real = present.filter((state) => !isStarterShaped(state));
-  const pool = real.length > 0 ? real : present;
-  if (pool.length === 0) return null;
-  pool.sort((a, b) => richness(b) - richness(a));
-  const [first, ...rest] = pool;
-  if (!first) return null;
-  return rest.reduce((acc, state) => mergeStates(acc, state), first);
-}
-
-export function chooseServerLibrary(
-  remote: AppState | null,
-  cache: AppState | null,
-): { state: AppState | null; uploadCache: boolean } {
-  if (remote && !isStarterShaped(remote)) return { state: remote, uploadCache: false };
-  if (cache && !isStarterShaped(cache)) return { state: cache, uploadCache: true };
-  return { state: remote, uploadCache: false };
 }
