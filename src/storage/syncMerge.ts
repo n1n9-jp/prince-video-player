@@ -14,9 +14,15 @@ function mergeWatchCounts(local: Record<string, number>, remote: Record<string, 
   return merged ?? local;
 }
 
-// Fold a freshly fetched library into the local state without losing local edits.
-// Catalog items follow dataRev, watch counts take the larger value per video, and
-// everything else stays local. Returns `local` itself when nothing changes.
+// Fold a freshly fetched library into the local state. This is not a three-way merge.
+// The catalog (videos, playlists, unplayableIds, videoTags) is taken whole from the
+// remote only when remote.dataRev > local.dataRev; otherwise the local catalog is kept
+// as is. dataRev just counts edits (+1 per edit), so if two devices edit from the same
+// revision, the side with more edits wins and the other side's catalog edits are
+// dropped; on a tie the local catalog is kept, so the remote's edits are dropped.
+// worker/index.ts compares dataRev the same way on save (a lower incoming dataRev keeps
+// the server's catalog). Watch counts take the larger value per video, and everything
+// else stays local. Returns `local` itself when nothing changes.
 export function mergeRemote(local: AppState, remote: AppState): AppState {
   const watchCounts = mergeWatchCounts(local.watchCounts, remote.watchCounts);
 

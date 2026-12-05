@@ -31,7 +31,7 @@ function base(): AppState {
   console.log("ok identical remote keeps the local reference");
 }
 
-// Newer catalog: adopt it, keep the local view settings.
+// Higher remote dataRev: adopt its catalog, keep the local view settings.
 {
   const local = base();
   const remote: AppState = {
@@ -56,7 +56,7 @@ function base(): AppState {
   console.log("ok newer remote catalog is adopted, local settings kept");
 }
 
-// Equal or older catalog: keep the local catalog by reference.
+// Equal or lower remote dataRev: keep the local catalog by reference.
 {
   for (const rev of [5, 4]) {
     const local = base();
