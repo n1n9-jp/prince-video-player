@@ -14,7 +14,7 @@ export type BrowseActions = {
 type Props = {
   active: boolean;
   library: AppState;
-  /** 再生中のキューの元になっている保存したプレイリスト。再生していなければ null。 */
+  /** 再生中のキューの元（保存したリストの ID か、年なら `year-<年>`）。再生していなければ null。 */
   playingPlaylistId: string | null;
   actions: BrowseActions;
 };

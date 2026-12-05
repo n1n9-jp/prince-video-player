@@ -179,7 +179,6 @@ export function App() {
     () => watchTabs(state, { source, browseYear, active: sessionActive, oneShot }),
     [state.playlists, state.activePlaylistId, source, browseYear, sessionActive, oneShot],
   );
-  const playingPlaylistId = source?.kind === "playlist" ? watch.playingId : null;
   // 前へ・次へで進める先があるか（ミニ表示の操作バー用）。
   const canStep = queueIds(state, { source: displaySource(state, { source, browseYear }) }).length > 0;
   const sourceLabel = sessionActive && !oneShot ? sourceName(state, source) : null;
@@ -206,7 +205,7 @@ export function App() {
       <BrowsePage
         active={page === "browse"}
         library={state}
-        playingPlaylistId={playingPlaylistId}
+        playingPlaylistId={watch.playingId}
         actions={{
           onPlay: playback.playFromYearCard,
           onPlaySearchResult: playback.playOnce,

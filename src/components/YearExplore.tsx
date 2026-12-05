@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { catalogIndex } from "../catalog";
-import { buildYearIndex, pickRandomSelection, videosForYear } from "../catalog/yearIndex";
+import { buildYearIndex, pickRandomSelection, videosForYear, yearPlaylistId, yearPlaylists } from "../catalog/yearIndex";
 import type { VideoTagging } from "../catalog/types";
 import { buildSearchIndex, searchVideos } from "../library/search";
 import type { Playlist, Video } from "../storage/types";
@@ -15,7 +15,7 @@ type Props = {
   unplayableIds: string[];
   watchCounts: Record<string, number>;
   savedPlaylists: Playlist[];
-  /** 再生中のキューの元になっている保存したプレイリスト。 */
+  /** 再生中のキューの元（保存したリストの ID か、年なら `year-<年>`）。再生していなければ null。 */
   playingPlaylistId: string | null;
   /** 年パネルのカード。選択中の年を再生の元にして、その動画から再生する。 */
   onPlay: (year: number, playableIds: string[], video: Video) => void;
@@ -44,6 +44,7 @@ export function YearExplore({
 }: Props) {
   const index = useMemo(() => buildYearIndex(videos, videoTags), [videos, videoTags]);
   const blocked = useMemo(() => new Set(unplayableIds), [unplayableIds]);
+  const autoPlaylists = useMemo(() => yearPlaylists(index, videos, blocked), [index, videos, blocked]);
   const seeded = useRef(false);
   const onYearQueueRef = useRef(onYearQueue);
   onYearQueueRef.current = onYearQueue;
@@ -190,6 +191,26 @@ export function YearExplore({
                 </div>
               )}
             </div>
+            {autoPlaylists.length > 0 ? (
+              <div className="browse-playlists-group">
+                <header className="shelf-head">
+                  <h2>年</h2>
+                  <p>自動 · {autoPlaylists.length}</p>
+                </header>
+                <div className="video-grid">
+                  {autoPlaylists.map(({ year, videoIds }) => (
+                    <PlaylistCard
+                      key={yearPlaylistId(year)}
+                      title={`${year}年`}
+                      meta={`自動プレイリスト · ${videoIds.length} 本`}
+                      thumbnailUrl={playlistCoverUrl(videoIds, videos)}
+                      active={yearPlaylistId(year) === playingPlaylistId}
+                      onOpen={() => onOpenYearPlaylist(year, videoIds)}
+                    />
+                  ))}
+                </div>
+              </div>
+            ) : null}
           </div>
         </>
       )}
