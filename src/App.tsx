@@ -194,6 +194,7 @@ export function App() {
         activePlaylistId={watchActiveId}
         actions={{
           onPlay: playback.playFromYearCard,
+          onPlaySearchResult: playback.playOnce,
           onOpenYearPlaylist: playback.playYearPlaylist,
           onOpenSavedPlaylist: playback.playSavedPlaylist,
           onYearQueue: playback.handleYearQueue,

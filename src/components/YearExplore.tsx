@@ -17,6 +17,8 @@ type Props = {
   savedPlaylists: Playlist[];
   activePlaylistId: string | null;
   onPlay: (video: Video) => void;
+  /** 検索結果のカード用。選択中の年の続きへは切り替えず、その1本だけを再生する。 */
+  onPlaySearchResult: (video: Video) => void;
   onOpenYearPlaylist: (year: number, videoIds: string[]) => void;
   onOpenSavedPlaylist: (id: string) => void;
   onYearQueue?: (queue: { year: number; videoIds: string[] } | null) => void;
@@ -33,6 +35,7 @@ export function YearExplore({
   savedPlaylists,
   activePlaylistId,
   onPlay,
+  onPlaySearchResult,
   onOpenYearPlaylist,
   onOpenSavedPlaylist,
   onYearQueue,
@@ -131,7 +134,7 @@ export function YearExplore({
           results={results}
           videoTags={videoTags}
           watchCounts={watchCounts}
-          onPlay={onPlay}
+          onPlay={onPlaySearchResult}
         />
       ) : (
         <>

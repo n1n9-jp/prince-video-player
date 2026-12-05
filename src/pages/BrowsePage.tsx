@@ -3,6 +3,7 @@ import type { AppState, Video } from "../storage/types";
 
 export type BrowseActions = {
   onPlay: (video: Video) => void;
+  onPlaySearchResult: (video: Video) => void;
   onOpenYearPlaylist: (year: number, videoIds: string[]) => void;
   onOpenSavedPlaylist: (id: string) => void;
   onYearQueue: (queue: { year: number; videoIds: string[] } | null) => void;
@@ -28,6 +29,7 @@ export function BrowsePage({ active, library, activePlaylistId, actions }: Props
         savedPlaylists={library.playlists}
         activePlaylistId={activePlaylistId}
         onPlay={actions.onPlay}
+        onPlaySearchResult={actions.onPlaySearchResult}
         onOpenYearPlaylist={actions.onOpenYearPlaylist}
         onOpenSavedPlaylist={actions.onOpenSavedPlaylist}
         onYearQueue={actions.onYearQueue}

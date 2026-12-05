@@ -135,6 +135,12 @@ export function usePlaybackSession({ stateRef, update, playerRef }: Options) {
     start(video.id);
   }
 
+  /** キューもプレイリストも変えずに、その1本だけを再生する（「さがす」の検索結果）。 */
+  function playOnce(video: Video) {
+    goToPage("watch");
+    start(video.id, { once: true });
+  }
+
   function selectWatchPlaylist(id: string) {
     if (parseYearPlaylistId(id) != null) {
       setYearMode(true);
@@ -161,6 +167,7 @@ export function usePlaybackSession({ stateRef, update, playerRef }: Options) {
     playSavedPlaylist,
     playFromPlaylist,
     ingestAndPlay,
+    playOnce,
     selectWatchPlaylist,
   };
 }
