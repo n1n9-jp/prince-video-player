@@ -213,6 +213,35 @@ export function App() {
         }}
       />
 
+      <LibraryPage
+        active={page === "library"}
+        library={state}
+        derived={{ libraryIds, libraryVideos, playlistIds }}
+        search={{ results: searchResults, searched, error: searchError, busy: searchBusy }}
+        actions={{
+          onSelectPlaylist: (id) =>
+            update((s) => (s.activePlaylistId === id ? s : { ...s, activePlaylistId: id })),
+          onCreatePlaylist: createPlaylist,
+          onMovePlaylist: movePlaylist,
+          onRenamePlaylist: renamePlaylist,
+          onDeletePlaylist: deletePlaylist,
+          onMoveInPlaylist: moveInPlaylist,
+          onRemoveFromPlaylist: removeFromPlaylist,
+          onPlayFromPlaylist: playback.playFromPlaylist,
+          onSearch: runSearch,
+          onAddByInput: addByInput,
+          onAddChannel: addChannel,
+          onAddToLibrary: addToLibrary,
+          onPlayLibraryVideo: playback.playOnce,
+          onPlaySearchResult: playback.ingestAndPlayOnce,
+          onAddToPlaylist: addToPlaylist,
+          onRemoveFromLibrary: removeFromLibrary,
+          onClearUnplayable: (videoId) => update((s) => ops.clearUnplayable(s, videoId)),
+          onAddSongTag: (videoId, songId) => update((s) => ops.addSongTag(s, videoId, songId)),
+          onRemoveSongTag: (videoId, songId) => update((s) => ops.removeSongTag(s, videoId, songId)),
+        }}
+      />
+
       <WatchPage
         active={page === "watch"}
         library={state}
@@ -242,35 +271,6 @@ export function App() {
             update((s) => (s.autoplayNext === value ? s : { ...s, autoplayNext: value })),
           onPlayModeChange: playback.changeMode,
           onClose: playback.stop,
-        }}
-      />
-
-      <LibraryPage
-        active={page === "library"}
-        library={state}
-        derived={{ libraryIds, libraryVideos, playlistIds }}
-        search={{ results: searchResults, searched, error: searchError, busy: searchBusy }}
-        actions={{
-          onSelectPlaylist: (id) =>
-            update((s) => (s.activePlaylistId === id ? s : { ...s, activePlaylistId: id })),
-          onCreatePlaylist: createPlaylist,
-          onMovePlaylist: movePlaylist,
-          onRenamePlaylist: renamePlaylist,
-          onDeletePlaylist: deletePlaylist,
-          onMoveInPlaylist: moveInPlaylist,
-          onRemoveFromPlaylist: removeFromPlaylist,
-          onPlayFromPlaylist: playback.playFromPlaylist,
-          onSearch: runSearch,
-          onAddByInput: addByInput,
-          onAddChannel: addChannel,
-          onAddToLibrary: addToLibrary,
-          onPlayLibraryVideo: playback.playOnce,
-          onPlaySearchResult: playback.ingestAndPlayOnce,
-          onAddToPlaylist: addToPlaylist,
-          onRemoveFromLibrary: removeFromLibrary,
-          onClearUnplayable: (videoId) => update((s) => ops.clearUnplayable(s, videoId)),
-          onAddSongTag: (videoId, songId) => update((s) => ops.addSongTag(s, videoId, songId)),
-          onRemoveSongTag: (videoId, songId) => update((s) => ops.removeSongTag(s, videoId, songId)),
         }}
       />
       </main>
