@@ -82,19 +82,21 @@ export function App() {
 
   // 再生中の動画がライブラリから消えたら（別の端末での削除など）止める。currentVideoId だけの変更なので
   // dataRev は増えない。同期のマージは消えた動画の currentVideoId を先に null にするので、null のままセッションが
-  // 続いているときも止める。下の effect が1本目を入れる前に実行する（その後は「セッションなし」に見えるため）。
+  // 続いているときも止める。止まったあとの currentVideoId は、下の effect が入れる。
   useEffect(() => {
     playback.stopIfCurrentMissing();
   }, [state.currentVideoId, state.videos]);
 
   // 何も選ばれていなければ、表示中の元（再生の元、なければ既定）の1本目を入れる。
-  // 編集ページの追加先とは結び付けない。
+  // 編集ページの追加先とは結び付けない。再生セッションが続いているあいだは入れない（上の effect が
+  // 止めるのを待つ。止まって sessionActive が変わると、依存配列を通してここがもう一度動く）。
+  // こうすると、2つの effect は宣言の順番に関わらず同じ結果になる。
   useEffect(() => {
-    if (state.currentVideoId) return;
+    if (state.currentVideoId || sessionActive) return;
     const first = queueIds(state, { source: displaySource(state, { source, browseYear }) })[0];
     if (!first) return;
     update((s) => (s.currentVideoId ? s : { ...s, currentVideoId: first }));
-  }, [state.currentVideoId, state.playlists, state.videos, state.unplayableIds, state.activePlaylistId, source, browseYear]);
+  }, [state.currentVideoId, state.playlists, state.videos, state.unplayableIds, state.activePlaylistId, source, browseYear, sessionActive]);
 
   const playlist = activePlaylist(state);
   const currentVideo = state.currentVideoId ? (state.videos[state.currentVideoId] ?? null) : null;
