@@ -14,6 +14,7 @@ import {
   sessionView,
   startPlaylistSession,
   startSession,
+  stopSession,
   type Session,
   type SessionStep,
   type SessionView,
@@ -73,8 +74,13 @@ export function usePlaybackSession({ stateRef, update, playerRef }: Options) {
     change({ autoplayBlocked: true });
   }
 
+  /**
+   * 再生セッションを終える。プレーヤーも一時停止する（セッションだけを無効にすると、
+   * プレーヤーは再生を続け、見えないまま音が鳴ったり、終了で次へ進んだりする）。
+   */
   function stop() {
-    change({ active: false });
+    playerRef.current?.pause();
+    commit(stopSession(sessionRef.current));
   }
 
   /** videoId を再生中なら止める（ライブラリやプレイリストから外すとき）。 */

@@ -227,6 +227,7 @@ export function App() {
           onAutoplayNextChange: (value) =>
             update((s) => (s.autoplayNext === value ? s : { ...s, autoplayNext: value })),
           onPlayModeChange: playback.changeMode,
+          onClose: playback.stop,
         }}
       />
 

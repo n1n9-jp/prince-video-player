@@ -30,10 +30,29 @@
   grid-area: list;
 }
 
-.watch-page[hidden],
 .browse-page[hidden],
 .library-page[hidden] {
   display: none !important;
+}
+
+/*
+ * 再生ページを表示していないとき。.watch-page は hidden にしない（プレーヤーを常に描画し、
+ * ミニ表示で再生を続けるため）。キューだけを隠し、プレーヤーは player.css の
+ * .stage-player.is-mini / .is-idle が扱う。
+ */
+.watch-page.is-away {
+  display: block;
+  width: auto;
+  margin: 0;
+}
+
+.watch-page.is-away > .playlist-dock {
+  display: none;
+}
+
+/* ミニ表示のあいだ、ページの末尾がミニ表示の枠と操作バーに隠れないよう、下に余白を足す。 */
+.app:has(.stage-player.is-mini) :is(.browse-page, .library-page) {
+  padding-bottom: calc(var(--mini-stack) + 1rem);
 }
 
 .page-nav {

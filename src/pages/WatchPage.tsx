@@ -1,6 +1,7 @@
 import type { RefObject } from "react";
-import { PlayerStage, type PlayerHandle } from "../components/PlayerStage";
+import { PlayerStage, type PlayerDisplay, type PlayerHandle } from "../components/PlayerStage";
 import { WatchPlaylistPanel } from "../components/WatchPlaylistPanel";
+import { goToPage } from "../page";
 import type { AppState, PlayMode, Playlist, Video } from "../storage/types";
 
 export type PlayerView = {
@@ -22,6 +23,8 @@ export type WatchActions = {
   onNext: () => void;
   onAutoplayNextChange: (value: boolean) => void;
   onPlayModeChange: (mode: PlayMode) => void;
+  /** ミニ表示の「閉じる」。プレーヤーを一時停止してから再生セッションを終える。 */
+  onClose: () => void;
 };
 
 type Props = {
@@ -36,24 +39,29 @@ type Props = {
 };
 
 export function WatchPage({ active, library, playlists, activePlaylistId, playerRef, player, actions }: Props) {
+  // PlayerStage は常に描画し、ページを移っても再生を続ける。表示の切り替えは CSS だけで行う。
+  const display: PlayerDisplay = active ? "full" : player.sessionActive ? "mini" : "idle";
   return (
-    <div className="watch-page" hidden={!active}>
-      {active ? (
-        <PlayerStage
-          ref={playerRef}
-          video={player.video}
-          tagging={library.currentVideoId ? library.videoTags[library.currentVideoId] : undefined}
-          sessionActive={player.sessionActive}
-          autoplayBlocked={player.autoplayBlocked}
-          skipNotice={player.skipNotice}
-          emptyHint="一覧で動画を選ぶと、ここで再生できます。"
-          onStart={actions.onStart}
-          onEnded={actions.onEnded}
-          onError={actions.onError}
-          onPlaying={actions.onPlaying}
-          onAutoplayBlocked={actions.onAutoplayBlocked}
-        />
-      ) : null}
+    <div className={active ? "watch-page" : "watch-page is-away"}>
+      <PlayerStage
+        ref={playerRef}
+        display={display}
+        video={player.video}
+        tagging={library.currentVideoId ? library.videoTags[library.currentVideoId] : undefined}
+        sessionActive={player.sessionActive}
+        autoplayBlocked={player.autoplayBlocked}
+        skipNotice={player.skipNotice}
+        emptyHint="「さがす」で動画を選ぶと、ここで再生できます。"
+        onStart={actions.onStart}
+        onEnded={actions.onEnded}
+        onError={actions.onError}
+        onPlaying={actions.onPlaying}
+        onAutoplayBlocked={actions.onAutoplayBlocked}
+        onOpenWatch={() => goToPage("watch")}
+        onPrev={actions.onPrev}
+        onNext={actions.onNext}
+        onClose={actions.onClose}
+      />
       <WatchPlaylistPanel
         playlists={playlists}
         activePlaylistId={activePlaylistId}
