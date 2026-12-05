@@ -10,6 +10,7 @@ import {
   sessionView,
   startPlaylistSession,
   startSession,
+  stopSession,
   type Session,
 } from "../src/playback/session.ts";
 import type { AppState, PlayMode, Video } from "../src/storage/types.ts";
@@ -296,6 +297,8 @@ function sorted(ids: string[]): string[] {
   assert.deepEqual(lastYear.state.unplayableIds, ["x"]);
   assert.equal(lastYear.session.active, false);
   assert.equal(lastYear.session.skipNotice, BLOCKED);
+  // the failed video does not stay current, so "再生" does not hit the same error again
+  assert.equal(lastYear.state.currentVideoId, null);
 
   // the last video of a saved playlist: dropped from every playlist, then stop
   const lastSaved = playerErrorSession(
@@ -308,6 +311,7 @@ function sorted(ids: string[]): string[] {
   assert.deepEqual(lastSaved.state.unplayableIds, ["c", "x"]);
   assert.equal(lastSaved.session.active, false);
   assert.equal(lastSaved.session.skipNotice, DROPPED);
+  assert.equal(lastSaved.state.currentVideoId, null);
 
   // other errors: move on and count the streak, keeping the library
   const other = playerErrorSession(state({ currentVideoId: "b" }), session({ active: true, skipNotice: "old" }), 5);
@@ -357,4 +361,33 @@ function sorted(ids: string[]): string[] {
   }
   assert.equal(playerErrorSession(s, sess, 5).session.active, false);
   console.log("ok the error streak resets when playback starts");
+}
+
+// stopSession / an "ended" that arrives after stop
+{
+  const stopped = stopSession(session({ active: true, oneShot: true, shuffleOrder: ["b", "a"] }));
+  assert.equal(stopped.active, false);
+  assert.equal(stopped.oneShot, false);
+  assert.deepEqual(stopped.shuffleOrder, ["b", "a"]);
+  assert.equal(sessionView(stopped).sessionActive, false);
+
+  const s = state({ currentVideoId: "b" });
+  const late = advanceSession(s, stopped, "ended");
+  assert.equal(late.play, null);
+  assert.equal(late.state, s);
+  assert.equal(late.session, stopped);
+  // next / prev still work while stopped
+  assert.equal(advanceSession(s, stopped, "next").play, "c");
+  console.log("ok stopSession ends the session and a late ended is ignored");
+}
+
+// a stop that does not mark the video unplayable keeps it current
+{
+  const once = playerErrorSession(state({ currentVideoId: "lone" }), session({ active: true, oneShot: true }), 150);
+  assert.equal(once.session.active, false);
+  assert.equal(once.state.currentVideoId, "lone");
+  const failed = playerErrorSession(state({ currentVideoId: "b" }), session({ active: true, errorStreak: 4 }), 5);
+  assert.equal(failed.session.active, false);
+  assert.equal(failed.state.currentVideoId, "b");
+  console.log("ok only a stop that marks the video unplayable clears currentVideoId");
 }

@@ -138,6 +138,8 @@ export function startPlaylistSession(s: AppState, session: Session, first: strin
 
 /** 次へ・前へ・最後まで見たときに、次の動画へ進む。 */
 export function advanceSession(s: AppState, session: Session, kind: AdvanceKind): SessionStep {
+  // 止めた後に届いた「終了」（stop の一時停止より先に動画が終わった場合など）では進まない。
+  if (kind === "ended" && !session.active) return { state: s, session, play: null };
   let sess = kind === "next" || kind === "prev" ? patch(session, { oneShot: false }) : session;
   if (sess.oneShot && kind === "ended") {
     const id = s.currentVideoId;
@@ -184,6 +186,8 @@ export function playerErrorSession(s: AppState, session: Session, code: number):
   const notice = action.notice ?? session.skipNotice;
 
   if (action.type === "stop") {
+    // 埋め込み不可と記録した動画を currentVideoId に残すと、「再生」で同じ動画がまたエラーになる。
+    if (marked !== null && state.currentVideoId === marked) state = withCurrentVideo(state, null);
     return {
       state,
       session: patch(session, { oneShot: false, active: false, skipNotice: notice, errorStreak: action.errorStreak }),
@@ -207,6 +211,11 @@ export function changeModeSession(s: AppState, session: Session, mode: PlayMode)
   const sess =
     mode === "shuffle" ? patch(session, { shuffleOrder: shuffleFrom(queueIds(s, session), s.currentVideoId) }) : session;
   return { state: s.playMode === mode ? s : { ...s, playMode: mode }, session: sess, play: null };
+}
+
+/** 再生セッションを終える（プレーヤーの一時停止はフックが行う）。 */
+export function stopSession(session: Session): Session {
+  return patch(session, { active: false, oneShot: false });
 }
 
 /** 動画の再生が始まったとき。連続エラーの回数もここで 0 に戻す。 */
