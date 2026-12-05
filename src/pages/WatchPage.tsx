@@ -15,6 +15,8 @@ export type PlayerView = {
 
 export type WatchActions = {
   onStart: () => void;
+  /** 自動再生がブロックされた後の「再開」。 */
+  onResume: () => void;
   onEnded: () => void;
   onError: (code: number) => void;
   onPlaying: () => void;
@@ -68,6 +70,7 @@ export function WatchPage({
         skipNotice={player.skipNotice}
         emptyHint="「さがす」で動画を選ぶと、ここで再生できます。"
         onStart={actions.onStart}
+        onResume={actions.onResume}
         onEnded={actions.onEnded}
         onError={actions.onError}
         onPlaying={actions.onPlaying}

@@ -12,6 +12,7 @@ import {
   playerErrorSession,
   playingSession,
   removeFromPlaylistSession,
+  resumeSession,
   sameView,
   selectWatchTabSession,
   sessionView,
@@ -68,6 +69,11 @@ export function usePlaybackSession({ stateRef, update, playerRef, navigate }: Op
   function start(videoId?: string, options?: { once?: boolean }) {
     const s = stateRef.current;
     run(startSession(s, ensureSource(s, sessionRef.current), videoId ?? s.currentVideoId, options));
+  }
+
+  /** 自動再生がブロックされた後の「再開」。いまのセッションをそのまま続ける（start は通さない）。 */
+  function resume() {
+    run(resumeSession(stateRef.current, sessionRef.current));
   }
 
   /** 次へ・前へは利用者の操作なので ensureSource を通す。「最後まで見た」は通さない。 */
@@ -178,6 +184,7 @@ export function usePlaybackSession({ stateRef, update, playerRef, navigate }: Op
   return {
     view,
     start,
+    resume,
     advance,
     handlePlayerError,
     onPlaying,

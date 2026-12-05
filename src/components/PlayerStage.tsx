@@ -32,6 +32,8 @@ type Props = {
   skipNotice: string | null;
   emptyHint: string;
   onStart: () => void;
+  /** 自動再生がブロックされた後の「再開」。いまのセッションをそのまま続ける。 */
+  onResume: () => void;
   onEnded: () => void;
   onError: (code: number) => void;
   onPlaying: () => void;
@@ -53,6 +55,7 @@ export const PlayerStage = forwardRef<PlayerHandle, Props>(function PlayerStage(
     skipNotice,
     emptyHint,
     onStart,
+    onResume,
     onEnded,
     onError,
     onPlaying,
@@ -230,9 +233,11 @@ export const PlayerStage = forwardRef<PlayerHandle, Props>(function PlayerStage(
 
   const showOverlay = display !== "mini" && (!sessionActive || autoplayBlocked || !video);
 
+  // 再生指示は、セッション側（onStart / onResume → フックの run → loadAndPlay）の1回だけにする。
+  // ここでも playNow() を呼ぶと、1回の操作でプレーヤーへ2回送ってしまう。
   function handleStart() {
-    playNow();
-    onStart();
+    if (sessionActive && autoplayBlocked) onResume();
+    else onStart();
   }
 
   return (

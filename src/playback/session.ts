@@ -258,9 +258,12 @@ export function startSession(
   requested: string | null,
   options?: { once?: boolean },
 ): SessionStep {
-  const base = patch(session, { oneShot: Boolean(options?.once), autoplayBlocked: false });
+  const once = Boolean(options?.once);
+  const base = patch(session, { oneShot: once, autoplayBlocked: false });
   const ids = queueIds(s, base);
-  if (requested && s.videos[requested] && !ids.includes(requested)) {
+  // A one-shot request never goes through the queue, even when the video is in it: the queue's
+  // shuffle order stays as it was.
+  if (requested && s.videos[requested] && (once || !ids.includes(requested))) {
     return { state: withCurrentVideo(s, requested), session: patch(base, { active: true }), play: requested };
   }
   const current = requested && ids.includes(requested) ? requested : null;
@@ -363,6 +366,18 @@ export function changeModeSession(s: AppState, session: Session, mode: PlayMode)
 /** 再生セッションを終える（プレーヤーの一時停止はフックが行う）。 */
 export function stopSession(session: Session): Session {
   return patch(session, { active: false, oneShot: false });
+}
+
+/**
+ * 自動再生がブロックされた後の「再開」。セッション（oneShot・source・シャッフルの並び・いまの動画）は
+ * そのままで、いまの動画の再生をプレーヤーへ指示し、ブロックの印だけ外す。
+ * セッション中でブロックされているとき以外は何もしない。
+ */
+export function resumeSession(s: AppState, session: Session): SessionStep {
+  if (!session.active || !session.autoplayBlocked || !s.currentVideoId || !s.videos[s.currentVideoId]) {
+    return { state: s, session, play: null };
+  }
+  return { state: s, session: patch(session, { autoplayBlocked: false }), play: s.currentVideoId };
 }
 
 /** 動画の再生が始まったとき。連続エラーの回数もここで 0 に戻す。 */

@@ -11,6 +11,7 @@ import {
   playingSession,
   queueIds,
   removeFromPlaylistSession,
+  resumeSession,
   sameView,
   selectWatchTabSession,
   sessionView,
@@ -611,4 +612,64 @@ function sorted(ids: string[]): string[] {
   assert.equal(sourceName(state(), GONE), null);
   assert.equal(sourceName(state(), null), null);
   console.log("ok watchTabs, selectWatchTabSession and sourceName");
+}
+
+// startSession with once: a video inside the queue is still played alone, keeping the shuffle order
+{
+  const order = ["c", "a", "e", "b", "d"];
+  const s = state({ playMode: "shuffle", currentVideoId: "c" });
+  const r = startSession(s, session({ active: true, shuffleOrder: order }), "b", { once: true });
+  assert.equal(r.play, "b");
+  assert.equal(r.state.currentVideoId, "b");
+  assert.equal(r.session.oneShot, true);
+  assert.equal(r.session.active, true);
+  assert.deepEqual(r.session.shuffleOrder, order);
+  assert.equal(r.session.source, P1);
+  // without once, the same request goes through the queue and reshuffles
+  const queued = startSession(s, session({ active: true, shuffleOrder: order }), "b");
+  assert.equal(queued.session.oneShot, false);
+  assert.equal(queued.session.shuffleOrder[0], "b");
+  // once ends without advancing, and the order still survives
+  const ended = advanceSession(r.state, r.session, "ended");
+  assert.equal(ended.play, null);
+  assert.equal(ended.session.active, false);
+  assert.deepEqual(ended.session.shuffleOrder, order);
+  console.log("ok startSession once keeps the shuffle order for in-queue videos");
+}
+
+// resumeSession: continues the session as it is
+{
+  const order = ["c", "a", "e", "b", "d"];
+  const blocked = session({ active: true, autoplayBlocked: true, shuffleOrder: order, oneShot: false });
+  const s = state({ playMode: "shuffle", currentVideoId: "a" });
+  const r = resumeSession(s, blocked);
+  assert.equal(r.play, "a");
+  assert.equal(r.state, s);
+  assert.equal(r.session.autoplayBlocked, false);
+  assert.equal(r.session.active, true);
+  assert.equal(r.session.oneShot, false);
+  assert.equal(r.session.source, blocked.source);
+  assert.deepEqual(r.session.shuffleOrder, order);
+  // the next video continues the order from before the block
+  assert.equal(advanceSession(r.state, r.session, "next").play, "e");
+
+  // a one-shot stays one-shot: it ends without advancing
+  const lone = session({ active: true, autoplayBlocked: true, oneShot: true, shuffleOrder: order });
+  const l = resumeSession(state({ currentVideoId: "lone" }), lone);
+  assert.equal(l.play, "lone");
+  assert.equal(l.session.oneShot, true);
+  assert.equal(l.session.source, lone.source);
+  assert.deepEqual(l.session.shuffleOrder, order);
+  const ended = advanceSession(l.state, l.session, "ended");
+  assert.equal(ended.play, null);
+  assert.equal(ended.session.active, false);
+
+  // not blocked, or not in a session: nothing happens
+  const idle = session({ active: true });
+  assert.equal(resumeSession(s, idle).play, null);
+  assert.equal(resumeSession(s, idle).session, idle);
+  const stopped = session({ autoplayBlocked: true });
+  assert.equal(resumeSession(s, stopped).play, null);
+  assert.equal(resumeSession(s, stopped).session, stopped);
+  console.log("ok resumeSession continues the current session");
 }

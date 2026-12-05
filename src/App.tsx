@@ -222,6 +222,7 @@ export function App() {
         }}
         actions={{
           onStart: () => playback.start(),
+          onResume: playback.resume,
           onEnded: () => playback.advance("ended"),
           onError: playback.handlePlayerError,
           onPlaying: playback.onPlaying,
