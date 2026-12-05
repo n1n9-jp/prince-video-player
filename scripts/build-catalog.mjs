@@ -58,24 +58,57 @@ function findSongId(songs, title) {
   return alias?.id ?? null;
 }
 
+// import-musicbrainz.mjs はリリースの生データが 100 件未満のキャッシュを不完全とみなす。曲の下限はそれに揃える。
+// mb-releases.json はリリースグループごとに 1 件へ絞った一覧で、生データより件数が少なくなる
+// （現状は生データの下限 100 に対し 171 件、曲は 583 件）。下限はその約 3 分の 1 の 50 とし、
+// 途中で切れたキャッシュは弾き、正常な件数の揺れは通す。
+export const MIN_MB_SONGS = 100;
+export const MIN_MB_RELEASES = 50;
+
+// scripts/.cache の mb-songs.json / mb-releases.json を読み、中身まで確かめる。
+// 空配列のまま書き出すと公式曲のないカタログになるため、呼び出し側は ok でなければ何も書かずに終わる。
+export async function checkCatalogCache(cacheDir) {
+  const specs = [
+    { name: "mb-songs.json", min: MIN_MB_SONGS, label: "曲" },
+    { name: "mb-releases.json", min: MIN_MB_RELEASES, label: "リリース" },
+  ];
+  const problems = [];
+  const loaded = [];
+  for (const { name, min, label } of specs) {
+    const file = path.join(cacheDir, name);
+    if (!existsSync(file)) {
+      problems.push(`${file} がありません。`);
+      continue;
+    }
+    let value;
+    try {
+      value = JSON.parse(await readFile(file, "utf8"));
+    } catch {
+      problems.push(`${name} を JSON として読めません。`);
+      continue;
+    }
+    if (!Array.isArray(value)) {
+      problems.push(`${name} が配列ではありません。`);
+    } else if (value.length < min) {
+      problems.push(`${name} の${label}が ${value.length} 件しかありません（${min} 件以上が必要です）。`);
+    }
+    loaded.push(value);
+  }
+  if (problems.length) return { ok: false, problems };
+  return { ok: true, problems, songs: loaded[0], releases: loaded[1] };
+}
+
 async function main() {
-  const cacheDir = path.join(root, "scripts", ".cache");
+  const cacheDir = process.env.CATALOG_CACHE_DIR || path.join(root, "scripts", ".cache");
   const overlayDir = path.join(root, "src", "catalog", "overlays");
   const dataDir = path.join(root, "src", "catalog", "data");
 
-  const cacheFiles = ["mb-songs.json", "mb-releases.json"];
-  const missing = cacheFiles.filter((name) => !existsSync(path.join(cacheDir, name)));
-  if (missing.length) {
-    console.error(
-      `scripts/.cache に ${missing.join("、")} がありません。先に npm run catalog:import を実行してください。` +
-        "（キャッシュ無しで書き出すと公式曲が消えるため、何も書き込まずに終了します）",
-    );
+  const checked = await checkCatalogCache(cacheDir);
+  if (!checked.ok) {
+    console.error(`${checked.problems.join("\n")}\n何も書き込まずに終了します。先に npm run catalog:import を実行してください。`);
     process.exit(1);
   }
-
-  const [mbSongs, mbReleases] = await Promise.all(
-    cacheFiles.map(async (name) => JSON.parse(await readFile(path.join(cacheDir, name), "utf8"))),
-  );
+  const { songs: mbSongs, releases: mbReleases } = checked;
   const extraSongs = await readJson(path.join(overlayDir, "songs.json"), []);
   const aliasMap = await readJson(path.join(overlayDir, "aliases.json"), {});
   const extraReleases = await readJson(path.join(overlayDir, "releases.json"), []);
@@ -138,7 +171,10 @@ async function main() {
   }
 }
 
-main().catch((err) => {
-  console.error(err);
-  process.exit(1);
-});
+// テストから import したときは書き出しを始めない。
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  main().catch((err) => {
+    console.error(err);
+    process.exit(1);
+  });
+}
