@@ -1,51 +1,29 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { PlayerHandle } from "./components/PlayerStage";
 import { Topbar } from "./components/Topbar";
 import { BrowsePage } from "./pages/BrowsePage";
 import { LibraryPage } from "./pages/LibraryPage";
 import { WatchPage } from "./pages/WatchPage";
-import { parseYearPlaylistId, yearPlaylistId } from "./catalog/yearIndex";
+import { yearPlaylistId } from "./catalog/yearIndex";
 import { goToPage, pageFromHash, type Page } from "./page";
-import { nextVideo, previousVideo, shuffledCopy, startVideo } from "./playback/nextVideo";
+import { usePlaybackSession } from "./playback/usePlaybackSession";
 import * as ops from "./library/ops";
 import { useLibrarySync } from "./storage/useLibrarySync";
-import { activePlaylist, dropFromPlaylists, emptyState, type AppState, type PlayMode, type Playlist, type Video } from "./storage/types";
+import { activePlaylist, emptyState, type AppState, type Playlist, type Video } from "./storage/types";
 import { fetchChannelUploads, fetchVideoById, parseVideoId, searchVideos } from "./youtube/dataApi";
 import { loadYoutubeApi } from "./youtube/iframePlayer";
 
-function isEmbedBlocked(code: number): boolean {
-  return code === 101 || code === 150;
-}
-
-function withCurrentVideo(s: AppState, videoId: string | null): AppState {
-  return s.currentVideoId === videoId ? s : { ...s, currentVideoId: videoId };
-}
-
 export function App() {
   const [state, setState] = useState<AppState>(() => emptyState());
-  const [shuffleOrder, setShuffleOrder] = useState<string[]>([]);
-  const [sessionActive, setSessionActive] = useState(false);
-  const [autoplayBlocked, setAutoplayBlocked] = useState(false);
-  const [skipNotice, setSkipNotice] = useState<string | null>(null);
   const [searchResults, setSearchResults] = useState<Video[]>([]);
   const [searchError, setSearchError] = useState<string | null>(null);
   const [searched, setSearched] = useState(false);
   const [searchBusy, setSearchBusy] = useState(false);
   const [page, setPage] = useState<Page>(pageFromHash);
-  const [yearQueue, setYearQueue] = useState<{ year: number; videoIds: string[] } | null>(null);
-  const [usingYearQueue, setUsingYearQueue] = useState(true);
 
   const stateRef = useRef(state);
-  const shuffleRef = useRef(shuffleOrder);
-  const errorStreakRef = useRef(0);
-  const oneShotRef = useRef(false);
-  const yearQueueRef = useRef(yearQueue);
-  const usingYearQueueRef = useRef(usingYearQueue);
   const playerRef = useRef<PlayerHandle>(null);
   stateRef.current = state;
-  shuffleRef.current = shuffleOrder;
-  yearQueueRef.current = yearQueue;
-  usingYearQueueRef.current = usingYearQueue;
 
   function catalogChanged(prev: AppState, next: AppState): boolean {
     return (
@@ -79,11 +57,8 @@ export function App() {
   }
 
   const sync = useLibrarySync({ stateRef, state, replace });
-
-  function setYearMode(value: boolean) {
-    usingYearQueueRef.current = value;
-    setUsingYearQueue(value);
-  }
+  const playback = usePlaybackSession({ stateRef, update, playerRef });
+  const { yearQueue, usingYearQueue } = playback.view;
 
   useEffect(() => {
     void loadYoutubeApi();
@@ -104,96 +79,6 @@ export function App() {
 
   const playlist = activePlaylist(state);
   const currentVideo = state.currentVideoId ? (state.videos[state.currentVideoId] ?? null) : null;
-
-  function patchShuffle(order: string[]) {
-    shuffleRef.current = order;
-    setShuffleOrder(order);
-  }
-
-  function playbackInput(s: AppState) {
-    const year = usingYearQueueRef.current ? yearQueueRef.current : null;
-    const videoIds = (year ? year.videoIds : (activePlaylist(s)?.videoIds ?? [])).filter(
-      (id) => !s.unplayableIds.includes(id),
-    );
-    return {
-      mode: s.playMode,
-      videoIds,
-      currentVideoId: s.currentVideoId,
-      watchCounts: s.watchCounts,
-      shuffleOrder: shuffleRef.current,
-    };
-  }
-
-  function start(videoId?: string, options?: { once?: boolean }) {
-    oneShotRef.current = Boolean(options?.once);
-    const s = stateRef.current;
-    const input = playbackInput(s);
-    const requested = videoId ?? s.currentVideoId;
-    if (requested && s.videos[requested] && !input.videoIds.includes(requested)) {
-      update((cur) => withCurrentVideo(cur, requested));
-      setAutoplayBlocked(false);
-      setSessionActive(true);
-      playerRef.current?.loadAndPlay(requested);
-      return;
-    }
-    const current = requested && input.videoIds.includes(requested) ? requested : null;
-    const order = s.playMode === "shuffle" ? shuffledCopy(input.videoIds) : shuffleRef.current;
-    const result = startVideo({
-      ...input,
-      currentVideoId: current,
-      shuffleOrder: order,
-    });
-    patchShuffle(result.shuffleOrder);
-    update((cur) => withCurrentVideo(cur, result.videoId));
-    setAutoplayBlocked(false);
-    setSessionActive(Boolean(result.videoId));
-    if (result.videoId) playerRef.current?.loadAndPlay(result.videoId);
-  }
-
-  function ingestAndPlay(video: Video) {
-    update((s) => ops.addToPlaylist(ops.addVideo(s, video), s.activePlaylistId, video.id));
-    setYearMode(false);
-    goToPage("watch");
-    start(video.id);
-  }
-
-  function advance(kind: "next" | "prev" | "ended" | "error") {
-    const s = stateRef.current;
-    if (kind === "next" || kind === "prev") oneShotRef.current = false;
-    if (oneShotRef.current && (kind === "ended" || kind === "error")) {
-      oneShotRef.current = false;
-      const id = s.currentVideoId;
-      if (kind === "ended" && id) update((cur) => ops.incrementWatch(cur, id));
-      setSessionActive(false);
-      return;
-    }
-    const queue = playbackInput(s);
-    if (queue.videoIds.length === 0) {
-      setSessionActive(false);
-      return;
-    }
-    if (kind === "ended") errorStreakRef.current = 0;
-    if (kind === "error") {
-      errorStreakRef.current += 1;
-      if (errorStreakRef.current >= queue.videoIds.length) {
-        setSessionActive(false);
-        return;
-      }
-    }
-    const watchedId = kind === "ended" ? s.currentVideoId : null;
-    const counted = watchedId ? ops.incrementWatch(s, watchedId) : s;
-    if (kind === "ended" && !s.autoplayNext) {
-      update(() => counted);
-      setSessionActive(false);
-      return;
-    }
-    const input = { ...queue, watchCounts: counted.watchCounts };
-    const result = kind === "prev" ? previousVideo(input) : nextVideo(input);
-    patchShuffle(result.shuffleOrder);
-    update(() => withCurrentVideo(counted, result.videoId));
-    if (!result.videoId) setSessionActive(false);
-    else playerRef.current?.loadAndPlay(result.videoId);
-  }
 
   function addToLibrary(video: Video) {
     update((s) => ops.addVideo(s, video));
@@ -238,7 +123,7 @@ export function App() {
   }
 
   function removeFromLibrary(videoId: string) {
-    if (stateRef.current.currentVideoId === videoId) setSessionActive(false);
+    playback.stopIfCurrent(videoId);
     update((s) => ops.removeVideo(s, videoId));
   }
 
@@ -247,7 +132,7 @@ export function App() {
   }
 
   function removeFromPlaylist(videoId: string) {
-    if (stateRef.current.currentVideoId === videoId) setSessionActive(false);
+    playback.stopIfCurrent(videoId);
     update((s) => ops.removeFromPlaylist(s, s.activePlaylistId, videoId));
   }
 
@@ -266,13 +151,7 @@ export function App() {
 
   function deletePlaylist() {
     update((s) => ops.deletePlaylist(s, s.activePlaylistId));
-    setSessionActive(false);
-  }
-
-  function changeMode(mode: PlayMode) {
-    const input = playbackInput(stateRef.current);
-    if (mode === "shuffle") patchShuffle(shuffledCopy(input.videoIds));
-    update((s) => (s.playMode === mode ? s : { ...s, playMode: mode }));
+    playback.stop();
   }
 
   const libraryVideos = useMemo(() => Object.values(state.videos), [state.videos]);
@@ -290,95 +169,6 @@ export function App() {
     [yearPlaylist, state.playlists],
   );
   const watchActiveId = usingYearQueue && yearPlaylist ? yearPlaylist.id : state.activePlaylistId;
-
-  const handleYearQueue = useCallback((queue: { year: number; videoIds: string[] } | null) => {
-    yearQueueRef.current = queue;
-    setYearQueue(queue);
-  }, []);
-
-  function preferYearQueue() {
-    setYearMode(true);
-  }
-
-  function playFromYearCard(video: Video) {
-    setYearMode(true);
-    start(video.id);
-    goToPage("watch");
-  }
-
-  function playYearPlaylist(year: number, videoIds: string[]) {
-    const queue = { year, videoIds };
-    yearQueueRef.current = queue;
-    setYearQueue(queue);
-    setYearMode(true);
-    const first = videoIds[0];
-    goToPage("watch");
-    start(first);
-  }
-
-  function playSavedPlaylist(id: string) {
-    setYearMode(false);
-    const next = update((s) => (s.activePlaylistId === id ? s : { ...s, activePlaylistId: id }));
-    const list = next.playlists.find((playlist) => playlist.id === id);
-    const first = list?.videoIds.find((videoId) => next.videos[videoId] && !next.unplayableIds.includes(videoId));
-    if (!first) return;
-    goToPage("watch");
-    start(first);
-  }
-
-  function selectWatchPlaylist(id: string) {
-    if (parseYearPlaylistId(id) != null) {
-      setYearMode(true);
-      return;
-    }
-    setYearMode(false);
-    update((s) => (s.activePlaylistId === id ? s : { ...s, activePlaylistId: id }));
-  }
-
-  function handlePlayerError(code: number) {
-    if (code === 153) return;
-    if (oneShotRef.current) {
-      oneShotRef.current = false;
-      if (isEmbedBlocked(code)) setSkipNotice("この動画は埋め込みできません。");
-      setSessionActive(false);
-      return;
-    }
-    const s = stateRef.current;
-    const id = s.currentVideoId;
-    const ids = playbackInput(s).videoIds;
-    const inList = Boolean(id && ids.includes(id));
-    if (!inList) {
-      if (isEmbedBlocked(code)) {
-        setSkipNotice("この動画は埋め込みできません。");
-      }
-      setSessionActive(false);
-      return;
-    }
-    if (isEmbedBlocked(code) && id && usingYearQueueRef.current) {
-      update((cur) =>
-        cur.unplayableIds.includes(id) ? cur : { ...cur, unplayableIds: [...cur.unplayableIds, id] },
-      );
-      setSkipNotice("この動画は埋め込みできません。");
-      errorStreakRef.current = 0;
-      advance("error");
-      return;
-    }
-    if (isEmbedBlocked(code) && id) {
-      const current = activePlaylist(s);
-      const index = current?.videoIds.indexOf(id) ?? -1;
-      const dropped = dropFromPlaylists(s, id);
-      const remaining = activePlaylist(dropped)?.videoIds ?? [];
-      const nextId = index >= 0 ? (remaining[index] ?? remaining[0] ?? null) : (remaining[0] ?? null);
-      update(() => ({ ...dropped, currentVideoId: nextId }));
-      patchShuffle(shuffleRef.current.filter((videoId) => videoId !== id));
-      setSkipNotice("埋め込みできない動画をプレイリストから削除しました。");
-      errorStreakRef.current = 0;
-      if (nextId) playerRef.current?.loadAndPlay(nextId);
-      else setSessionActive(false);
-      return;
-    }
-    advance("error");
-  }
 
   return (
     <div className="app">
@@ -403,11 +193,11 @@ export function App() {
         library={state}
         activePlaylistId={watchActiveId}
         actions={{
-          onPlay: playFromYearCard,
-          onOpenYearPlaylist: playYearPlaylist,
-          onOpenSavedPlaylist: playSavedPlaylist,
-          onYearQueue: handleYearQueue,
-          onSelectYear: preferYearQueue,
+          onPlay: playback.playFromYearCard,
+          onOpenYearPlaylist: playback.playYearPlaylist,
+          onOpenSavedPlaylist: playback.playSavedPlaylist,
+          onYearQueue: playback.handleYearQueue,
+          onSelectYear: playback.preferYearQueue,
         }}
       />
 
@@ -417,23 +207,25 @@ export function App() {
         playlists={watchPlaylists}
         activePlaylistId={watchActiveId}
         playerRef={playerRef}
-        player={{ video: currentVideo, sessionActive, autoplayBlocked, skipNotice }}
+        player={{
+          video: currentVideo,
+          sessionActive: playback.view.sessionActive,
+          autoplayBlocked: playback.view.autoplayBlocked,
+          skipNotice: playback.view.skipNotice,
+        }}
         actions={{
-          onStart: () => start(),
-          onEnded: () => advance("ended"),
-          onError: handlePlayerError,
-          onPlaying: () => {
-            setAutoplayBlocked(false);
-            setSkipNotice(null);
-          },
-          onAutoplayBlocked: () => setAutoplayBlocked(true),
-          onSelectPlaylist: selectWatchPlaylist,
-          onPlay: (id) => start(id),
-          onPrev: () => advance("prev"),
-          onNext: () => advance("next"),
+          onStart: () => playback.start(),
+          onEnded: () => playback.advance("ended"),
+          onError: playback.handlePlayerError,
+          onPlaying: playback.onPlaying,
+          onAutoplayBlocked: playback.onAutoplayBlocked,
+          onSelectPlaylist: playback.selectWatchPlaylist,
+          onPlay: (id) => playback.start(id),
+          onPrev: () => playback.advance("prev"),
+          onNext: () => playback.advance("next"),
           onAutoplayNextChange: (value) =>
             update((s) => (s.autoplayNext === value ? s : { ...s, autoplayNext: value })),
-          onPlayModeChange: changeMode,
+          onPlayModeChange: playback.changeMode,
         }}
       />
 
@@ -451,16 +243,12 @@ export function App() {
           onDeletePlaylist: deletePlaylist,
           onMoveInPlaylist: moveInPlaylist,
           onRemoveFromPlaylist: removeFromPlaylist,
-          onPlayFromPlaylist: (id) => {
-            setYearMode(false);
-            goToPage("watch");
-            start(id);
-          },
+          onPlayFromPlaylist: playback.playFromPlaylist,
           onSearch: runSearch,
           onAddByInput: addByInput,
           onAddChannel: addChannel,
           onAddToLibrary: addToLibrary,
-          onPlay: ingestAndPlay,
+          onPlay: playback.ingestAndPlay,
           onAddToPlaylist: addToPlaylist,
           onRemoveFromLibrary: removeFromLibrary,
           onAddSongTag: (videoId, songId) => update((s) => ops.addSongTag(s, videoId, songId)),
