@@ -128,3 +128,32 @@
     min-height: 40px;
   }
 }
+
+/* 保存の状態（再試行中・サーバー側を採ったとき）。ライブ領域として常に置き、ふだんは空で見えない */
+.save-status {
+  position: absolute;
+  top: calc(100% + 0.4rem);
+  right: 0.75rem;
+  max-width: min(26rem, calc(100% - 1.5rem));
+  margin: 0;
+  padding: 0.4rem 0.75rem;
+  border: 1px solid color-mix(in oklch, var(--gold) 45%, var(--line));
+  border-radius: 8px;
+  background: var(--raised);
+  color: var(--ink);
+  font-size: 0.78rem;
+  line-height: 1.4;
+  box-shadow: 0 6px 18px oklch(0% 0 0 / 0.35);
+  /* 下のタブやボタンの操作を妨げない */
+  pointer-events: none;
+}
+
+.save-status:empty {
+  padding: 0;
+  border: 0;
+  box-shadow: none;
+}
+
+.save-status[data-state="retrying"] {
+  border-color: color-mix(in oklch, var(--danger) 60%, var(--line));
+}

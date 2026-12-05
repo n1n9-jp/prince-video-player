@@ -1,7 +1,9 @@
 import { hashForPage, type Page } from "../page";
+import type { SaveStatus } from "../storage/useLibrarySync";
 
 type Props = {
   page: Page;
+  save?: SaveStatus;
 };
 
 const links: { page: Page; label: string }[] = [
@@ -10,7 +12,7 @@ const links: { page: Page; label: string }[] = [
   { page: "library", label: "編集" },
 ];
 
-export function Topbar({ page }: Props) {
+export function Topbar({ page, save }: Props) {
   return (
     <header className="topbar">
       <a className="wordmark" href="#/" aria-label="PrinceTube">
@@ -31,6 +33,9 @@ export function Topbar({ page }: Props) {
           </a>
         ))}
       </nav>
+      <p className="save-status" role="status" data-state={save?.state ?? "saved"}>
+        {save?.message}
+      </p>
     </header>
   );
 }

@@ -186,7 +186,7 @@ export function App() {
         </div>
       ) : null}
       <div hidden={sync.status !== "ready"}>
-      <Topbar page={page} />
+      <Topbar page={page} save={sync.save} />
 
       <BrowsePage
         active={page === "browse"}
