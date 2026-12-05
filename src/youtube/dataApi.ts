@@ -140,26 +140,45 @@ async function searchPage(query: string, pageToken?: string): Promise<SearchPage
   };
 }
 
-async function ingest(raw: Video[], seen: Set<string>): Promise<Video[]> {
+type Ingested = {
+  videos: Video[];
+  /** 埋め込み可否を確認できなかった動画があった。 */
+  unverified: boolean;
+};
+
+async function ingest(raw: Video[], seen: Set<string>): Promise<Ingested> {
   const fresh = raw.filter((video) => !looksUnembeddable(video) && !seen.has(video.id));
   for (const video of fresh) seen.add(video.id);
-  return keepCueable(await keepEmbeddable(fresh));
+  const checked = await keepEmbeddable(fresh);
+  return { videos: await keepCueable(checked.videos), unverified: checked.unverified };
 }
 
-async function collectPlayable(query: string): Promise<Video[]> {
+type Collected = {
+  videos: Video[];
+  /** 確認できなかった動画を含むため、検索キャッシュに保存してはならない。 */
+  unverified: boolean;
+};
+
+async function collectPlayable(query: string): Promise<Collected> {
   const seen = new Set<string>();
   const first = await searchPage(query);
-  let videos = await ingest(first.videos, seen);
+  const firstIngested = await ingest(first.videos, seen);
+  let videos = firstIngested.videos;
+  let unverified = firstIngested.unverified;
   if (videos.length < 12 && first.nextPageToken) {
     const second = await searchPage(query, first.nextPageToken);
-    videos = mergeVideos([videos, await ingest(second.videos, seen)]);
+    const ingested = await ingest(second.videos, seen);
+    videos = mergeVideos([videos, ingested.videos]);
+    unverified = unverified || ingested.unverified;
   }
   const liveQuery = `${query} live`;
   if (videos.length < 12 && cacheKey(liveQuery) !== cacheKey(query)) {
     const live = await searchPage(liveQuery);
-    videos = mergeVideos([videos, await ingest(live.videos, seen)]);
+    const ingested = await ingest(live.videos, seen);
+    videos = mergeVideos([videos, ingested.videos]);
+    unverified = unverified || ingested.unverified;
   }
-  return videos;
+  return { videos, unverified };
 }
 
 export async function searchVideos(query: string, unplayableIds: string[] = []): Promise<Video[]> {
@@ -169,9 +188,10 @@ export async function searchVideos(query: string, unplayableIds: string[] = []):
   const blocked = new Set(unplayableIds);
   if (cached) return cached.filter((video) => !blocked.has(video.id));
 
-  const videos = await collectPlayable(query.trim());
+  const { videos, unverified } = await collectPlayable(query.trim());
   // 0 件は一時的な失敗や確認漏れの可能性があるため保存せず、次回また問い合わせる。
-  if (videos.length > 0) putCachedSearch(key, videos);
+  // 確認できなかった動画を含む結果も、一時的な失敗を有効期間のあいだ使い続けないよう保存しない。
+  if (videos.length > 0 && !unverified) putCachedSearch(key, videos);
   return videos.filter((video) => !blocked.has(video.id));
 }
 
@@ -180,9 +200,16 @@ type StatusItem = {
   status?: { embeddable?: boolean };
 };
 
-async function keepEmbeddable(videos: Video[]): Promise<Video[]> {
-  if (videos.length === 0) return videos;
+type EmbeddableCheck = {
+  videos: Video[];
+  /** 確認の呼び出しが失敗し、確認しないまま残した動画があった。 */
+  unverified: boolean;
+};
+
+async function keepEmbeddable(videos: Video[]): Promise<EmbeddableCheck> {
+  if (videos.length === 0) return { videos, unverified: false };
   const kept: Video[] = [];
+  let unverified = false;
   for (let i = 0; i < videos.length; i += 50) {
     const group = videos.slice(i, i + 50);
     try {
@@ -197,10 +224,12 @@ async function keepEmbeddable(videos: Video[]): Promise<Video[]> {
     } catch (err) {
       // 割り当て超過は握りつぶさない。確認していない動画が検索結果としてキャッシュされるのを防ぐ。
       if (err instanceof QuotaExceededError) throw err;
+      // 確認できなかった動画は残す（再生時のエラー処理が埋め込み不可を検出する）が、呼び出し元へ知らせる。
+      unverified = true;
       kept.push(...group);
     }
   }
-  return kept;
+  return { videos: kept, unverified };
 }
 
 type VideosListItem = {
@@ -318,6 +347,7 @@ export async function fetchChannelUploads(
   }
   const { title, uploadsId } = await resolveUploads(ref);
   const blocked = new Set(unplayableIds);
-  const videos = (await keepEmbeddable(await listUploads(uploadsId))).filter((video) => !blocked.has(video.id));
+  const { videos: embeddable } = await keepEmbeddable(await listUploads(uploadsId));
+  const videos = embeddable.filter((video) => !blocked.has(video.id));
   return { title, videos };
 }

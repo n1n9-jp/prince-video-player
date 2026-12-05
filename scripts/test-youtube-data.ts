@@ -192,15 +192,37 @@ console.log("ok search cache stays within a small storage limit");
     assert.equal(getCachedSearch("quota case"), undefined);
     assert.ok(calls.includes("videos"));
 
-    // 割り当て超過以外の videos.list の失敗は従来どおり: 未確認のまま残し、保存する
+    // 割り当て超過以外の videos.list の失敗: 未確認のまま結果は返すが、保存しない（次の検索で確認し直す）
     installStorage();
+    calls = [];
     mockFetch((resource) =>
       resource === "search" ? { status: 200, body: searchItems(["bbbbbbbbbbb"]) } : { status: 500, body: { error: "boom" } },
     );
     assert.deepEqual((await searchVideos("server error")).map((v) => v.id), ["bbbbbbbbbbb"]);
-    assert.deepEqual(getCachedSearch("server error")?.map((v) => v.id), ["bbbbbbbbbbb"]);
+    assert.equal(getCachedSearch("server error"), undefined);
+    const failedCalls = calls.length;
+    assert.ok(calls.includes("videos"));
+    assert.deepEqual((await searchVideos("server error")).map((v) => v.id), ["bbbbbbbbbbb"]);
+    assert.equal(calls.length, failedCalls * 2);
 
-    // 403 でも割り当て超過ではない失敗（forbidden）は握りつぶす側
+    // 次の検索で確認に成功すれば、確認済みの結果だけが保存される
+    installStorage();
+    let videosFails = true;
+    mockFetch((resource) => {
+      if (resource === "search") return { status: 200, body: searchItems(["fffffffffff", "ggggggggggg"]) };
+      if (videosFails) return { status: 500, body: { error: "boom" } };
+      return {
+        status: 200,
+        body: { items: [{ id: "fffffffffff", status: { embeddable: true } }, { id: "ggggggggggg", status: { embeddable: false } }] },
+      };
+    });
+    assert.deepEqual((await searchVideos("retry case")).map((v) => v.id), ["fffffffffff", "ggggggggggg"]);
+    assert.equal(getCachedSearch("retry case"), undefined);
+    videosFails = false;
+    assert.deepEqual((await searchVideos("retry case")).map((v) => v.id), ["fffffffffff"]);
+    assert.deepEqual(getCachedSearch("retry case")?.map((v) => v.id), ["fffffffffff"]);
+
+    // 403 でも割り当て超過ではない失敗（forbidden）も同様: 結果は返すが保存しない
     installStorage();
     mockFetch((resource) =>
       resource === "search"
@@ -208,6 +230,17 @@ console.log("ok search cache stays within a small storage limit");
         : { status: 403, body: { error: { errors: [{ reason: "forbidden" }] } } },
     );
     assert.deepEqual((await searchVideos("forbidden")).map((v) => v.id), ["ccccccccccc"]);
+    assert.equal(getCachedSearch("forbidden"), undefined);
+
+    // ネットワーク例外（fetch の reject）も同様
+    installStorage();
+    globalThis.fetch = (async (input: unknown) => {
+      const resource = new URL(String(input), "http://localhost").pathname.split("/").pop();
+      if (resource === "search") return new Response(JSON.stringify(searchItems(["hhhhhhhhhhh"])), { status: 200 });
+      throw new TypeError("network down");
+    }) as typeof fetch;
+    assert.deepEqual((await searchVideos("network down")).map((v) => v.id), ["hhhhhhhhhhh"]);
+    assert.equal(getCachedSearch("network down"), undefined);
 
     // 0 件は保存せず、次回また問い合わせる
     installStorage();
@@ -245,7 +278,7 @@ console.log("ok search cache stays within a small storage limit");
     globalThis.fetch = realFetch;
   }
 }
-console.log("ok search fails on quota without caching, and never caches empty results");
+console.log("ok search fails on quota, skips the cache when a check failed, and never caches empty results");
 
 Object.defineProperty(globalThis, "localStorage", { value: undefined, configurable: true, writable: true });
 assert.doesNotThrow(() => putCachedSearch("nostorage", [video("v")]));
