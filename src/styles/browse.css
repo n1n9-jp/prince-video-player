@@ -118,6 +118,48 @@
   font-size: 0.8rem;
 }
 
+.browse-search {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  margin-bottom: 1.4rem;
+}
+
+.browse-search input {
+  flex: 1;
+  min-width: 0;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--raised);
+  padding: 0.5rem 1rem;
+}
+
+.browse-search input:focus-visible {
+  border-color: var(--gold-dim);
+  outline: none;
+}
+
+.browse-search input::-webkit-search-cancel-button {
+  appearance: none;
+}
+
+.browse-search .btn-text {
+  flex: none;
+  font-size: 0.8rem;
+}
+
+.browse-search-results .shelf-head p {
+  margin: 0;
+  color: var(--ink-soft);
+  font-size: 0.8rem;
+}
+
+.browse-search-more {
+  display: flex;
+  justify-content: center;
+  margin-top: 1.4rem;
+}
+
 @media (max-width: 600px) {
   .year-panel-title {
     flex: 1 1 100%;
