@@ -1,6 +1,6 @@
 import type { RefObject } from "react";
 import { PlayerStage, type PlayerHandle } from "../components/PlayerStage";
-import { PlaylistPanel } from "../components/PlaylistPanel";
+import { WatchPlaylistPanel } from "../components/WatchPlaylistPanel";
 import type { AppState, PlayMode, Playlist, Video } from "../storage/types";
 
 export type PlayerView = {
@@ -54,8 +54,7 @@ export function WatchPage({ active, library, playlists, activePlaylistId, player
           onAutoplayBlocked={actions.onAutoplayBlocked}
         />
       ) : null}
-      <PlaylistPanel
-        variant="watch"
+      <WatchPlaylistPanel
         playlists={playlists}
         activePlaylistId={activePlaylistId}
         videos={library.videos}

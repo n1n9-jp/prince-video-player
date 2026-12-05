@@ -1,6 +1,6 @@
 import { AddPanel } from "../components/AddPanel";
 import { LibraryPanel } from "../components/LibraryPanel";
-import { PlaylistPanel } from "../components/PlaylistPanel";
+import { EditPlaylistPanel } from "../components/EditPlaylistPanel";
 import type { AppState, Video } from "../storage/types";
 
 export type SearchView = {
@@ -51,8 +51,7 @@ type Props = {
 export function LibraryPage({ active, library, derived, search, actions }: Props) {
   return (
     <div className="library-page" hidden={!active}>
-      <PlaylistPanel
-        variant="edit"
+      <EditPlaylistPanel
         playlists={library.playlists}
         activePlaylistId={library.activePlaylistId}
         videos={library.videos}
