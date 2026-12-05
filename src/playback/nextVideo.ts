@@ -37,7 +37,7 @@ export function shuffleFrom(ids: string[], first: string | null): string[] {
   return order;
 }
 
-function sameSet(a: string[], b: string[]): boolean {
+export function sameSet(a: string[], b: string[]): boolean {
   if (a.length !== b.length) return false;
   const setB = new Set(b);
   return a.every((id) => setB.has(id));
