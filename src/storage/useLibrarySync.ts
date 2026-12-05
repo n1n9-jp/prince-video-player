@@ -63,7 +63,9 @@ export function foldRemote(
  * - 200 with a body: the body is what the server stored. It is folded in like a
  *   refetch, with `sent` as the synced reference, so edits made while the PUT was in
  *   flight stay unsaved and nothing else triggers another save. If the stored dataRev
- *   is above the sent one, the server kept its own catalog: notice "overridden".
+ *   is above the sent one, the server kept its own catalog: that catalog is taken
+ *   whatever the local dataRev says (catalog edits made while the PUT was in flight are
+ *   dropped, as the notice "overridden" says) so the next save cannot overwrite it.
  * - 200 without a readable body: `sent` is taken as saved (the old behaviour).
  * - refusal with the server's library (409): the server's catalog is taken whatever
  *   the dataRev says; watch counts take the larger value and local-only fields stay.
@@ -78,9 +80,9 @@ export function foldSaveResult(
 ): { next: AppState | null; synced: AppState | null; notice: SaveNotice | null; failed: boolean } {
   if (result.ok) {
     if (!result.saved) return { next: null, synced: sent, notice: null, failed: false };
-    const folded = foldRemote(current, result.saved, sent);
-    const notice = result.saved.dataRev > sent.dataRev ? "overridden" : null;
-    return { ...folded, notice, failed: false };
+    const overridden = result.saved.dataRev > sent.dataRev;
+    const folded = foldRemote(current, result.saved, sent, overridden ? { catalog: "remote" } : undefined);
+    return { ...folded, notice: overridden ? "overridden" : null, failed: false };
   }
   if (result.kept) {
     const folded = foldRemote(current, result.kept, sent, { catalog: "remote" });

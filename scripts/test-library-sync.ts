@@ -168,6 +168,74 @@ function afterSave(current: AppState, sent: AppState, synced: AppState | null, r
   console.log("ok foldSaveResult: a 200 that kept the server catalog is adopted with a notice and no loop");
 }
 
+// foldSaveResult: the server kept its catalog and catalog edits were made during the PUT:
+// the server's catalog is taken, however many edits there were, so the next save cannot overwrite it.
+{
+  const synced = library();
+  const sent: AppState = { ...synced, playlists: [{ id: "p1", name: "Mine", videoIds: ["b", "a", "c"] }], dataRev: 5 };
+  const stored: AppState = {
+    ...structuredClone(sent),
+    playlists: [{ id: "p1", name: "Mine", videoIds: ["c", "b", "a"] }],
+    watchCounts: { a: 6 },
+    dataRev: 7,
+  };
+  // Three catalog edits during the PUT: the local dataRev (8) is above the stored one (7).
+  const during: AppState = {
+    ...sent,
+    playlists: [{ id: "p1", name: "Mine", videoIds: ["a", "c", "b"] }],
+    watchCounts: { a: 2, b: 1 },
+    playMode: "shuffle",
+    currentVideoId: "b",
+    dataRev: 8,
+  };
+  const r = afterSave(during, sent, synced, { ok: true, saved: stored });
+  assert.equal(r.notice, "overridden");
+  assert.ok(r.next);
+  assert.deepEqual(r.shown.playlists, stored.playlists, "the server's catalog, not the in-flight one");
+  assert.equal(r.shown.dataRev, 7);
+  assert.deepEqual(r.shown.watchCounts, { a: 6, b: 1 }, "larger count per video");
+  assert.equal(r.shown.playMode, "shuffle", "local-only fields stay");
+  assert.equal(r.shown.currentVideoId, "b");
+  // A PUT still follows (the play mode and counts are not on the server), but it carries
+  // the server's catalog and dataRev, so it cannot overwrite them.
+  assert.equal(r.putAgain, true);
+
+  // The server accepting that next PUT as is (equal dataRev): nothing more to fold or save.
+  const next = afterSave(r.shown, r.shown, r.synced, { ok: true, saved: structuredClone(r.shown) });
+  assert.equal(next.notice, null);
+  assert.equal(next.putAgain, false);
+
+  // Exactly as many edits as the dataRev gap (2): the same result.
+  const same = afterSave({ ...sent, playlists: during.playlists, dataRev: 7 }, sent, synced, { ok: true, saved: stored });
+  assert.equal(same.notice, "overridden");
+  assert.deepEqual(same.shown.playlists, stored.playlists);
+
+  // A video added during the PUT is dropped with the rest of the catalog.
+  const added: AppState = { ...during, videos: { ...during.videos, d: video("d") }, dataRev: 9 };
+  const dropped = afterSave(added, sent, synced, { ok: true, saved: stored });
+  assert.equal("d" in dropped.shown.videos, false);
+  assert.equal(dropped.shown.dataRev, 7);
+  console.log("ok foldSaveResult: an overridden save takes the server catalog even after edits during the PUT");
+}
+
+// foldSaveResult: the server kept its catalog and nothing was edited during the PUT.
+{
+  const synced = library();
+  const sent: AppState = { ...synced, playlists: [{ id: "p1", name: "Mine", videoIds: ["b", "a", "c"] }], dataRev: 5 };
+  const stored: AppState = {
+    ...structuredClone(sent),
+    playlists: [{ id: "p1", name: "Mine", videoIds: ["c", "b", "a"] }],
+    dataRev: 7,
+  };
+  const r = afterSave(sent, sent, synced, { ok: true, saved: stored });
+  assert.equal(r.notice, "overridden");
+  assert.deepEqual(r.shown.playlists, stored.playlists);
+  assert.equal(r.shown.dataRev, 7);
+  assert.equal(r.synced, r.next, "remembered as matching the server");
+  assert.equal(r.putAgain, false, "no PUT follows");
+  console.log("ok foldSaveResult: an overridden save with no edits during the PUT is adopted without another PUT");
+}
+
 // foldSaveResult: an edit made while the PUT was in flight survives an ordinary 200.
 {
   const synced = library();
