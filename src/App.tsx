@@ -57,7 +57,17 @@ export function App() {
   }
 
   const sync = useLibrarySync({ stateRef, state, replace });
-  const playback = usePlaybackSession({ stateRef, update, playerRef, navigate: goToPage });
+  /**
+   * Moves to a page when playback starts: the page state changes in the same call as the
+   * session, so the player goes straight to full size without a frame of the mini player.
+   * Back/forward and the nav links still arrive through hashchange.
+   */
+  function navigate(next: Page) {
+    setPage(next);
+    goToPage(next);
+  }
+
+  const playback = usePlaybackSession({ stateRef, update, playerRef, navigate });
   const { source, browseYear, sessionActive } = playback.view;
 
   useEffect(() => {
