@@ -71,7 +71,15 @@ export function LibraryPage({ active, library, derived, search, actions }: Props
       role: "tabpanel" as const,
       "aria-labelledby": tabId(ID_PREFIX, id),
       hidden: tab !== id,
+      // Each panel opens with a heading or hint, not a control, so make the panel itself reachable by Tab.
+      tabIndex: 0,
     };
+  }
+
+  // The button that triggers this sits in a panel that is about to be hidden; hand focus to the tab so it is not lost.
+  function openTab(id: EditTabId) {
+    setTab(id);
+    document.getElementById(tabId(ID_PREFIX, id))?.focus();
   }
 
   return (
@@ -87,7 +95,7 @@ export function LibraryPage({ active, library, derived, search, actions }: Props
           watchCounts={library.watchCounts}
           videoTags={library.videoTags}
           onSelectPlaylist={actions.onSelectPlaylist}
-          onOpenPlaylistTab={() => setTab("playlist")}
+          onOpenPlaylistTab={() => openTab("playlist")}
           onPlay={actions.onPlay}
           onAddToPlaylist={actions.onAddToPlaylist}
           onRemoveFromLibrary={actions.onRemoveFromLibrary}

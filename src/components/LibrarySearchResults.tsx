@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useLayoutEffect, useState } from "react";
 import type { VideoTagging } from "../catalog/types";
 import type { Video } from "../storage/types";
 import { VideoCard } from "./VideoCard";
@@ -18,11 +18,16 @@ export function LibrarySearchResults({ results, videoTags, watchCounts, onPlay }
   const shown = results.slice(0, limit);
   const rest = results.length - shown.length;
 
+  // A live region only announces text that changes after it is in the DOM, and this component is re-keyed
+  // per query. So the count goes in on a layout effect (same frame, nothing visible changes).
+  const [announcedCount, setAnnouncedCount] = useState<number | null>(null);
+  useLayoutEffect(() => setAnnouncedCount(results.length), [results.length]);
+
   return (
     <div className="browse-search-results">
       <header className="shelf-head">
         <h2>検索結果</h2>
-        <p>{results.length} 本</p>
+        <p role="status">{announcedCount === null ? "" : `${announcedCount} 本`}</p>
       </header>
       {results.length === 0 ? (
         <p className="empty">条件に合う動画がありません。</p>

@@ -132,7 +132,13 @@ export function AddPanel({
                 video={video}
                 onOpen={() => onPlay(video)}
                 actions={
-                  <button type="button" className="btn-text" disabled={saved} onClick={() => onAddToLibrary(video)}>
+                  <button
+                    type="button"
+                    className="btn-text"
+                    disabled={saved}
+                    aria-label={saved ? `${video.title}（保存済）` : `${video.title} をライブラリへ追加`}
+                    onClick={() => onAddToLibrary(video)}
+                  >
                     {saved ? "保存済" : "ライブラリへ"}
                   </button>
                 }
