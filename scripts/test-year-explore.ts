@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { catalogIndex } from "../src/catalog/index.ts";
-import { buildYearIndex, parseYearPlaylistId, pickRandomSelection, songYear, videosForYear, yearPlaylistId, yearPlaylists } from "../src/catalog/yearIndex.ts";
+import { UNTITLED_LIVE_ID, buildYearIndex, parseYearPlaylistId, pickRandomSelection, songYear, videosForYear, yearPlaylistId, yearPlaylists } from "../src/catalog/yearIndex.ts";
 import type { Video } from "../src/storage/types.ts";
 import type { VideoTagging } from "../src/catalog/types.ts";
 
@@ -81,5 +81,47 @@ assert.deepEqual(withBlocked.find((list) => list.year === 1984)?.videoIds, ["b"]
 const emptied = yearPlaylists(multi, multiVideos, new Set(["c"]));
 assert.deepEqual(emptied.map((list) => list.year), [1984]);
 assert.deepEqual(yearPlaylists(multi, { a: video("a"), b: video("b") }, new Set(["a", "b"])), []);
+
+// 公演年: ライブなどの記録は題名の公演年に入り、曲の初出年には入らない。スタジオ版は初出年のまま。
+const liveVideos = {
+  studio: video("studio"),
+  live: { ...video("live"), title: "PRINCE Live⚜️ When Doves Cry - Tokyo Dome 1990 [Live Audio]" },
+  syracuse: video("syracuse"),
+};
+const live = buildYearIndex(liveVideos, {
+  studio: tagging("when-doves-cry"),
+  live: tagging("when-doves-cry"),
+  // 手動タグでも公演に一致していれば公演年
+  syracuse: { ...tagging("purple-rain"), concertId: "syracuse-1985-03-30" },
+});
+assert.deepEqual(live.songsByYear.get(1984)?.map((entry) => [entry.song.id, entry.videoIds]), [["when-doves-cry", ["studio"]]]);
+assert.deepEqual(live.songsByYear.get(1990)?.map((entry) => [entry.song.id, entry.year, entry.videoIds]), [["when-doves-cry", 1990, ["live"]]]);
+assert.deepEqual(live.songsByYear.get(1985)?.map((entry) => [entry.song.id, entry.videoIds]), [["purple-rain", ["syracuse"]]]);
+const purpleRain = catalogIndex.songsById.get("purple-rain");
+assert.ok(purpleRain);
+assert.equal(songYear(purpleRain), 1984);
+assert.deepEqual(live.bars, [
+  { year: 1984, count: 1 },
+  { year: 1985, count: 1 },
+  { year: 1990, count: 1 },
+]);
+assert.deepEqual(videosForYear(live, 1990), ["live"]);
+
+// 曲タグのないライブは、公演年の「曲名なし」の枠に入る。印のない動画と、曲タグのある動画は入らない。
+{
+  const vids = {
+    l1: { ...video("l1"), title: "17th November 1990 ~ Nulle Part Ailleurs" },
+    l2: { ...video("l2"), title: "PRINCE LIVE 1990 WEMBLEY" },
+    s1: { ...video("s1"), title: "Some studio thing" },
+    t1: { ...video("t1"), title: "Prince - When Doves Cry Live 1990" },
+  };
+  const idx = buildYearIndex(vids, { t1: tagging("when-doves-cry") });
+  const list = idx.songsByYear.get(1990);
+  assert.ok(list);
+  assert.deepEqual(list.map((e) => e.song.id), ["when-doves-cry", UNTITLED_LIVE_ID]);
+  assert.deepEqual(list[1]?.videoIds, ["l1", "l2"]);
+  assert.deepEqual(videosForYear(idx, 1990), ["t1", "l1", "l2"]);
+  assert.deepEqual(idx.bars, [{ year: 1990, count: 2 }]);
+}
 
 console.log("ok year explore index");

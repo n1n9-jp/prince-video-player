@@ -1,5 +1,5 @@
 import type { VideoTagging } from "../catalog/types";
-import type { PlayableSong } from "../catalog/yearIndex";
+import { UNTITLED_LIVE_ID, type PlayableSong } from "../catalog/yearIndex";
 import type { Video } from "../storage/types";
 import { kindClass, kindLabel } from "./TagRow";
 import { VideoCard } from "./VideoCard";
@@ -53,7 +53,7 @@ export function YearPanel({
         <div className="year-panel-title">
           <h2>{year}年</h2>
           <p>
-            {songs.length}曲 · {videoCount}本
+            {songs.filter((entry) => entry.song.id !== UNTITLED_LIVE_ID).length}曲 · {videoCount}本
           </p>
         </div>
         <div className="year-panel-actions">

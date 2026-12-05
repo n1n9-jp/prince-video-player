@@ -1,4 +1,5 @@
 import { catalogIndex } from "./index";
+import { performanceYear } from "./performanceYear";
 import type { Song, VideoTagging } from "./types";
 import type { Video } from "../storage/types";
 
@@ -18,6 +19,13 @@ export type YearIndex = {
   songsByYear: Map<number, PlayableSong[]>;
 };
 
+/** 曲タグのないライブ・番組出演の動画を、公演年にまとめる枠の ID（カタログの曲ではない）。 */
+export const UNTITLED_LIVE_ID = "__untitled-live__";
+
+function untitledLiveSong(): Song {
+  return { id: UNTITLED_LIVE_ID, title: "曲名なしのライブ・出演", aliases: [], kind: "official", confidence: "high" };
+}
+
 export function songYear(song: Song): number | undefined {
   if (song.year != null) return song.year;
   if (!song.firstReleaseId) return undefined;
@@ -26,31 +34,57 @@ export function songYear(song: Song): number | undefined {
   return Number.isFinite(y) ? y : undefined;
 }
 
+/**
+ * 動画と曲の組ごとの年: ライブ・番組出演などの記録で、題名から公演・放送の年が分かればその年
+ * （`performanceYear`）、なければ曲の初出年（`songYear`）。曲タグのないライブなどは、公演年の「曲名なし」の枠に入る。
+ */
 export function buildYearIndex(videos: Record<string, Video>, videoTags: Record<string, VideoTagging>): YearIndex {
-  const videoIdsBySong = new Map<string, string[]>();
-  for (const [videoId, tagging] of Object.entries(videoTags)) {
-    if (!videos[videoId]) continue;
-    for (const songId of tagging.songIds) {
-      const list = videoIdsBySong.get(songId);
-      if (list) list.push(videoId);
-      else videoIdsBySong.set(songId, [videoId]);
-    }
-  }
-
+  // 曲ごと・年ごとに動画を集める。同じ曲でも、スタジオ版は初出年に、ライブ版は公演年に入る。
+  const entries = new Map<string, PlayableSong>();
   const songsByYear = new Map<number, PlayableSong[]>();
-  for (const [songId, videoIds] of videoIdsBySong) {
-    const song = catalogIndex.songsById.get(songId);
-    if (!song) continue;
-    const year = songYear(song);
-    if (year == null) continue;
-    const entry: PlayableSong = { song, year, videoIds };
-    const list = songsByYear.get(year);
-    if (list) list.push(entry);
-    else songsByYear.set(year, [entry]);
+  for (const [videoId, tagging] of Object.entries(videoTags)) {
+    const video = videos[videoId];
+    if (!video) continue;
+    const liveYear = performanceYear(video.title, tagging);
+    for (const songId of tagging.songIds) {
+      const song = catalogIndex.songsById.get(songId);
+      if (!song) continue;
+      const year = liveYear ?? songYear(song);
+      if (year == null) continue;
+      const key = `${year}\u0000${songId}`;
+      const entry = entries.get(key);
+      if (entry) {
+        if (!entry.videoIds.includes(videoId)) entry.videoIds.push(videoId);
+        continue;
+      }
+      const created: PlayableSong = { song, year, videoIds: [videoId] };
+      entries.set(key, created);
+      const list = songsByYear.get(year);
+      if (list) list.push(created);
+      else songsByYear.set(year, [created]);
+    }
   }
 
   for (const list of songsByYear.values()) {
     list.sort((a, b) => a.song.title.localeCompare(b.song.title, "ja"));
+  }
+
+  // 曲タグのない（カタログの曲に当たらない）ライブ・番組出演の動画は、公演年の「曲名なし」の枠に入れる。枠は曲の後ろに置く。
+  const untitled = new Map<number, string[]>();
+  for (const video of Object.values(videos)) {
+    const tagging = videoTags[video.id];
+    if (tagging?.songIds.some((id) => catalogIndex.songsById.has(id))) continue;
+    const year = performanceYear(video.title, tagging);
+    if (year == null) continue;
+    const ids = untitled.get(year);
+    if (ids) ids.push(video.id);
+    else untitled.set(year, [video.id]);
+  }
+  for (const [year, videoIds] of untitled) {
+    const entry: PlayableSong = { song: untitledLiveSong(), year, videoIds };
+    const list = songsByYear.get(year);
+    if (list) list.push(entry);
+    else songsByYear.set(year, [entry]);
   }
 
   const bars = [...songsByYear.entries()]
