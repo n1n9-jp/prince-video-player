@@ -8,6 +8,7 @@ import {
   hasUnsavedChanges,
   retryDelay,
   saveStatus,
+  shouldConfirmLeave,
   shouldRefresh,
 } from "../src/storage/useLibrarySync.ts";
 
@@ -268,7 +269,7 @@ function afterSave(current: AppState, sent: AppState, synced: AppState | null, r
     currentVideoId: "a",
     dataRev: 6,
   };
-  const r = afterSave(sent, sent, synced, { ok: false, kept, reason: "refusing to shrink library", retryable: false });
+  const r = afterSave(sent, sent, synced, { ok: false, kept, reason: "refusing to shrink library", retryable: false, status: 409 });
   assert.ok(r.next);
   assert.deepEqual(r.shown.playlists[0]?.videoIds, ["c", "a", "b"], "the server's catalog, though its dataRev is lower");
   assert.equal(r.shown.dataRev, 6);
@@ -279,7 +280,7 @@ function afterSave(current: AppState, sent: AppState, synced: AppState | null, r
   assert.equal(r.failed, false);
   assert.equal(r.putAgain, false, "no PUT follows the refusal");
   // A non-catalog edit made during the PUT stays and is saved next.
-  const during = afterSave({ ...sent, autoplayNext: false }, sent, synced, { ok: false, kept, reason: "x", retryable: false });
+  const during = afterSave({ ...sent, autoplayNext: false }, sent, synced, { ok: false, kept, reason: "x", retryable: false, status: 409 });
   assert.equal(during.shown.autoplayNext, false);
   assert.deepEqual(during.shown.playlists[0]?.videoIds, ["c", "a", "b"]);
   assert.equal(during.putAgain, true);
@@ -290,7 +291,7 @@ function afterSave(current: AppState, sent: AppState, synced: AppState | null, r
 {
   const synced = library();
   const sent: AppState = { ...synced, dataRev: 5 };
-  const r = afterSave(sent, sent, synced, { ok: false, kept: null, reason: "save failed (500)", retryable: true });
+  const r = afterSave(sent, sent, synced, { ok: false, kept: null, reason: "save failed (500)", retryable: true, status: 500 });
   assert.equal(r.next, null);
   assert.equal(r.synced, synced, "still unsaved");
   assert.equal(r.failed, true);
@@ -304,11 +305,12 @@ function afterSave(current: AppState, sent: AppState, synced: AppState | null, r
 {
   const synced = library();
   const sent: AppState = { ...synced, dataRev: 5 };
-  const r = afterSave(sent, sent, synced, { ok: false, kept: null, reason: "too large", retryable: false });
+  const r = afterSave(sent, sent, synced, { ok: false, kept: null, reason: "too large", retryable: false, status: 413 });
   assert.equal(r.next, null);
   assert.equal(r.synced, synced);
   assert.equal(r.failed, true);
   assert.equal(r.retryable, false);
+  assert.equal(r.status, 413, "the HTTP status is carried to the status line");
   assert.equal(r.notice, null);
   assert.equal(r.putAgain, true, "a later edit or a refocus still tries to save");
   console.log("ok foldSaveResult: a failure that cannot succeed on resend is marked not retryable");
@@ -338,7 +340,8 @@ function afterSave(current: AppState, sent: AppState, synced: AppState | null, r
     message: "サーバーが変更を受け付けなかったため、元に戻しました。",
   });
   assert.equal(saveStatus({ saving: false, failures: 1, notice: "rejected" }).state, "retrying");
-  const failedMessage = "保存できません。ページを再読み込みしてください。";
+  const failedMessage = "保存できません。この後の編集も保存されず、再読み込みすると失われます。";
+  const tooLargeMessage = "ライブラリが大きすぎて保存できません。動画を減らすと保存できます。";
   assert.deepEqual(saveStatus({ saving: false, failures: 0, notice: null, rejectedSave: true }), {
     state: "failed",
     message: failedMessage,
@@ -346,6 +349,28 @@ function afterSave(current: AppState, sent: AppState, synced: AppState | null, r
   assert.equal(saveStatus({ saving: true, failures: 0, notice: null, rejectedSave: true }).message, failedMessage, "kept while saving again");
   assert.equal(saveStatus({ saving: false, failures: 0, notice: "overridden", rejectedSave: true }).state, "failed");
   assert.equal(saveStatus({ saving: false, failures: 2, notice: null, rejectedSave: true }).state, "retrying");
+  // 413 gets its own message; every other refusal (and an unknown status) gets the general one.
+  assert.deepEqual(saveStatus({ saving: false, failures: 0, notice: null, rejectedSave: true, rejectedStatus: 413 }), {
+    state: "failed",
+    message: tooLargeMessage,
+  });
+  for (const rejectedStatus of [400, 403, 409, null, undefined]) {
+    assert.equal(saveStatus({ saving: false, failures: 0, notice: null, rejectedSave: true, rejectedStatus }).message, failedMessage, String(rejectedStatus));
+  }
+  assert.equal(saveStatus({ saving: true, failures: 0, notice: null, rejectedSave: true, rejectedStatus: 413 }).message, tooLargeMessage);
+  // Priority is unchanged: retrying > cannot save > notice; a stale status alone shows nothing.
+  assert.equal(saveStatus({ saving: false, failures: 1, notice: null, rejectedSave: true, rejectedStatus: 413 }).state, "retrying");
+  assert.equal(saveStatus({ saving: false, failures: 0, notice: "rejected", rejectedSave: true, rejectedStatus: 413 }).message, tooLargeMessage);
+  assert.deepEqual(saveStatus({ saving: false, failures: 0, notice: null, rejectedSave: false, rejectedStatus: 413 }), { state: "saved", message: null });
   assert.equal(saveStatus({ saving: false, failures: 0, notice: null, rejectedSave: false }).state, "saved");
   console.log("ok saveStatus shows a message only when retrying or after the server kept its catalog");
+}
+
+// shouldConfirmLeave: only when saving was refused for good and edits are still unsaved.
+{
+  assert.equal(shouldConfirmLeave({ rejectedSave: true, unsaved: true }), true);
+  assert.equal(shouldConfirmLeave({ rejectedSave: true, unsaved: false }), false, "nothing to lose");
+  assert.equal(shouldConfirmLeave({ rejectedSave: false, unsaved: true }), false, "an ordinary pending or retrying save is flushed or retried");
+  assert.equal(shouldConfirmLeave({ rejectedSave: false, unsaved: false }), false);
+  console.log("ok shouldConfirmLeave asks only for refused saves with unsaved edits");
 }

@@ -9,9 +9,10 @@ const LIBRARY_API = "https://prince-tube.tokyo-air.workers.dev/api/library";
 // fold `saved` back in rather than assume the sent state is what the server has.
 // On a refusal (409) `kept` is the server's library; it is null for other failures.
 // `retryable` says whether sending the same state again can succeed (see isRetryableStatus).
+// `status` is the HTTP status of the refusal, null when no response arrived (network).
 export type PushResult =
   | { ok: true; saved: AppState | null }
-  | { ok: false; kept: AppState | null; reason: string; retryable: boolean };
+  | { ok: false; kept: AppState | null; reason: string; retryable: boolean; status: number | null };
 
 /**
  * Whether a failed save is worth sending again. Timeouts (408), rate limits (429) and
@@ -82,8 +83,8 @@ export async function pushLibrary(state: AppState, options?: { force?: boolean }
       payload && typeof payload === "object" && "error" in payload && typeof payload.error === "string"
         ? payload.error
         : `save failed (${res.status})`;
-    return { ok: false, kept: parseBody(payload), reason, retryable: isRetryableStatus(res.status) };
+    return { ok: false, kept: parseBody(payload), reason, retryable: isRetryableStatus(res.status), status: res.status };
   } catch {
-    return { ok: false, kept: null, reason: "network", retryable: true };
+    return { ok: false, kept: null, reason: "network", retryable: true, status: null };
   }
 }

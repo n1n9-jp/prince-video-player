@@ -18,14 +18,19 @@ export type SaveNotice = "overridden" | "rejected";
 export type SaveState = "saved" | "saving" | "retrying" | "failed" | SaveNotice;
 export type SaveStatus = { state: SaveState; message: string | null };
 
+/** The server answers 413 when the library is over its size limit (worker/index.ts). */
+export const TOO_LARGE_STATUS = 413;
+
 const SAVE_MESSAGES: Record<SaveState, string | null> = {
   saved: null,
   saving: null,
   retrying: "保存できていません。再試行します。",
-  failed: "保存できません。ページを再読み込みしてください。",
+  failed: "保存できません。この後の編集も保存されず、再読み込みすると失われます。",
   overridden: "別の端末の変更を読み込みました。直前の編集は反映されていません。",
   rejected: "サーバーが変更を受け付けなかったため、元に戻しました。",
 };
+
+const TOO_LARGE_MESSAGE = "ライブラリが大きすぎて保存できません。動画を減らすと保存できます。";
 
 // ---- Pure decisions (tested in scripts/test-library-sync.ts) ----
 
@@ -72,7 +77,8 @@ export function foldRemote(
  *   the dataRev says; watch counts take the larger value and local-only fields stay.
  *   Notice "rejected".
  * - anything else (network, 5xx, other 4xx): nothing changes and `failed` is set.
- *   `retryable` says whether sending the same state again may work.
+ *   `retryable` says whether sending the same state again may work; `status` is the
+ *   HTTP status of the failure (null for network).
  */
 export function foldSaveResult(
   current: AppState,
@@ -85,18 +91,19 @@ export function foldSaveResult(
   notice: SaveNotice | null;
   failed: boolean;
   retryable: boolean;
+  status: number | null;
 } {
   if (result.ok) {
-    if (!result.saved) return { next: null, synced: sent, notice: null, failed: false, retryable: false };
+    if (!result.saved) return { next: null, synced: sent, notice: null, failed: false, retryable: false, status: null };
     const overridden = result.saved.dataRev > sent.dataRev;
     const folded = foldRemote(current, result.saved, sent, overridden ? { catalog: "remote" } : undefined);
-    return { ...folded, notice: overridden ? "overridden" : null, failed: false, retryable: false };
+    return { ...folded, notice: overridden ? "overridden" : null, failed: false, retryable: false, status: null };
   }
   if (result.kept) {
     const folded = foldRemote(current, result.kept, sent, { catalog: "remote" });
-    return { ...folded, notice: "rejected", failed: false, retryable: false };
+    return { ...folded, notice: "rejected", failed: false, retryable: false, status: null };
   }
-  return { next: null, synced, notice: null, failed: true, retryable: result.retryable };
+  return { next: null, synced, notice: null, failed: true, retryable: result.retryable, status: result.status };
 }
 
 /** Wait before the n-th consecutive retry (n >= 1): 5 s, doubling, at most 60 s. */
@@ -108,13 +115,16 @@ export function retryDelay(failures: number): number {
 /**
  * What to show about saving. A save that is being retried outranks one that cannot be
  * saved (`rejectedSave`, kept until a save succeeds), which outranks a notice, which
- * outranks an ordinary save.
+ * outranks an ordinary save. `rejectedStatus` is the HTTP status of the refused save:
+ * 413 says the library is too large (and what to do), any other refusal says that
+ * further edits are lost on reload.
  */
 export function saveStatus(input: {
   saving: boolean;
   failures: number;
   notice: SaveNotice | null;
   rejectedSave?: boolean;
+  rejectedStatus?: number | null;
 }): SaveStatus {
   const state: SaveState =
     input.failures > 0
@@ -126,7 +136,17 @@ export function saveStatus(input: {
           : input.saving
             ? "saving"
             : "saved";
-  return { state, message: SAVE_MESSAGES[state] };
+  const tooLarge = state === "failed" && input.rejectedStatus === TOO_LARGE_STATUS;
+  return { state, message: tooLarge ? TOO_LARGE_MESSAGE : SAVE_MESSAGES[state] };
+}
+
+/**
+ * Whether leaving the page should ask for confirmation: only when saving was refused
+ * for good (`rejectedSave`) and there are edits that never reached the server. An ordinary
+ * pending or retrying save does not ask: it is flushed on pagehide or retried.
+ */
+export function shouldConfirmLeave(input: { rejectedSave: boolean; unsaved: boolean }): boolean {
+  return input.rejectedSave && input.unsaved;
 }
 
 // ---- Hook ----
@@ -150,12 +170,16 @@ export function useLibrarySync({ stateRef, state, replace }: Options): {
     failures: number;
     notice: SaveNotice | null;
     rejectedSave: boolean;
+    rejectedStatus: number | null;
   }>({
     saving: false,
     failures: 0,
     notice: null,
     rejectedSave: false,
+    rejectedStatus: null,
   });
+  const rejectedSaveRef = useRef(false);
+  rejectedSaveRef.current = saveView.rejectedSave;
 
   const statusRef = useRef<SyncStatus>("loading");
   const replaceRef = useRef(replace);
@@ -217,7 +241,10 @@ export function useLibrarySync({ stateRef, state, replace }: Options): {
         // Sending the same state again cannot work: no retry timer. The message stays
         // until a save succeeds; a new edit is still saved as usual.
         stopRetrying();
-        setSaveView((v) => (v.rejectedSave ? v : { ...v, rejectedSave: true }));
+        const rejectedStatus = outcome.status;
+        setSaveView((v) =>
+          v.rejectedSave && v.rejectedStatus === rejectedStatus ? v : { ...v, rejectedSave: true, rejectedStatus },
+        );
       } else if (outcome.failed) {
         failuresRef.current += 1;
         const failures = failuresRef.current;
@@ -229,7 +256,7 @@ export function useLibrarySync({ stateRef, state, replace }: Options): {
         }, retryDelay(failures));
       } else {
         stopRetrying();
-        setSaveView((v) => (v.rejectedSave ? { ...v, rejectedSave: false } : v));
+        setSaveView((v) => (v.rejectedSave ? { ...v, rejectedSave: false, rejectedStatus: null } : v));
         showNotice(outcome.notice);
       }
       // State changed while the PUT was in flight: decide again.
@@ -294,6 +321,18 @@ export function useLibrarySync({ stateRef, state, replace }: Options): {
       document.removeEventListener("visibilitychange", onVisibility);
     };
   }, [status, save]);
+
+  // Ask before leaving while edits cannot be saved: a reload would drop them.
+  useEffect(() => {
+    function onBeforeUnload(event: BeforeUnloadEvent) {
+      const unsaved = hasUnsavedChanges(stateRef.current, syncedRef.current);
+      if (!shouldConfirmLeave({ rejectedSave: rejectedSaveRef.current, unsaved })) return;
+      event.preventDefault();
+      event.returnValue = "";
+    }
+    window.addEventListener("beforeunload", onBeforeUnload);
+    return () => window.removeEventListener("beforeunload", onBeforeUnload);
+  }, [stateRef]);
 
   // Refetch when the tab comes back, merging into the latest local state.
   useEffect(() => {
