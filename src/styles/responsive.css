@@ -34,19 +34,23 @@
   }
 }
 
-/* 狭い画面のミニ表示: 左右 8px の余白を残した全幅・16:9 で、画面の下部に固定する。 */
+/*
+ * 狭い画面のミニ表示: 左右 8px の余白を残した全幅で、画面の下部に固定する。高さは 16:9 だが、
+ * YouTube の要件（表示領域 200px 以上）を下回らないよう 200px を下限にする（幅 371px 未満では
+ * 比率が 16:9 より縦長になり、差はプレーヤー内の黒い帯になる）。
+ */
 @media (max-width: 420px) {
   :root {
     --mini-gap: 8px;
-    /* 余白の計算用（枠そのものは aspect-ratio で高さを決める） */
-    --mini-height: calc((100vw - 2 * var(--mini-gap)) * 9 / 16);
+    /* 枠の高さ。--mini-stack（ページ末尾の余白）もこの値から決まる */
+    --mini-height: max(200px, calc((100vw - 2 * var(--mini-gap)) * 9 / 16));
   }
 
   .stage-player.is-mini .player-frame {
     left: var(--mini-gap);
     width: auto;
-    height: auto;
-    aspect-ratio: 16 / 9;
+    height: var(--mini-height);
+    aspect-ratio: auto;
   }
 
   .mini-bar {
