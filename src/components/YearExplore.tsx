@@ -15,14 +15,16 @@ type Props = {
   unplayableIds: string[];
   watchCounts: Record<string, number>;
   savedPlaylists: Playlist[];
-  activePlaylistId: string | null;
-  onPlay: (video: Video) => void;
+  /** 再生中のキューの元になっている保存したプレイリスト。 */
+  playingPlaylistId: string | null;
+  /** 年パネルのカード。選択中の年を再生の元にして、その動画から再生する。 */
+  onPlay: (year: number, playableIds: string[], video: Video) => void;
   /** 検索結果のカード用。選択中の年の続きへは切り替えず、その1本だけを再生する。 */
   onPlaySearchResult: (video: Video) => void;
   onOpenYearPlaylist: (year: number, videoIds: string[]) => void;
   onOpenSavedPlaylist: (id: string) => void;
+  /** 選択中の年を知らせる（表示と既定の候補用）。再生中のキューは変えない。 */
   onYearQueue?: (queue: { year: number; videoIds: string[] } | null) => void;
-  onSelectYear?: () => void;
 };
 
 const EMPTY_SET: ReadonlySet<string> = new Set();
@@ -33,13 +35,12 @@ export function YearExplore({
   unplayableIds,
   watchCounts,
   savedPlaylists,
-  activePlaylistId,
+  playingPlaylistId,
   onPlay,
   onPlaySearchResult,
   onOpenYearPlaylist,
   onOpenSavedPlaylist,
   onYearQueue,
-  onSelectYear,
 }: Props) {
   const index = useMemo(() => buildYearIndex(videos, videoTags), [videos, videoTags]);
   const blocked = useMemo(() => new Set(unplayableIds), [unplayableIds]);
@@ -107,7 +108,6 @@ export function YearExplore({
   function selectYear(year: number) {
     setSelectedYear(year);
     setSelectedSongId(null);
-    onSelectYear?.();
   }
 
   return (
@@ -159,7 +159,7 @@ export function YearExplore({
                   onNext={() => nextBar && selectYear(nextBar.year)}
                   onSelectSong={setSelectedSongId}
                   onPlayYear={() => onOpenYearPlaylist(selectedYear, playableIds)}
-                  onPlay={onPlay}
+                  onPlay={(video) => onPlay(selectedYear, playableIds, video)}
                 />
               ) : (
                 <p className="year-explore-hint">棒をクリックして年を選ぶと、その年の曲が並びます。</p>
@@ -183,7 +183,7 @@ export function YearExplore({
                       title={list.name}
                       meta={`リスト · ${list.videoIds.length} 本`}
                       thumbnailUrl={playlistCoverUrl(list.videoIds, videos)}
-                      active={list.id === activePlaylistId}
+                      active={list.id === playingPlaylistId}
                       onOpen={() => onOpenSavedPlaylist(list.id)}
                     />
                   ))}

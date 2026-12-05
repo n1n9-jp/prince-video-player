@@ -272,3 +272,14 @@ button:disabled {
     min-height: 40px;
   }
 }
+
+/* 再生ページのタブ: 再生中のキューの元に付ける印 */
+.chip-playing {
+  margin-left: 0.4em;
+  padding: 0.05em 0.35em;
+  border-radius: 4px;
+  background: color-mix(in oklch, var(--gold) 22%, transparent);
+  color: var(--gold);
+  font-size: 0.68rem;
+  font-weight: 500;
+}

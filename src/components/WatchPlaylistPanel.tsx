@@ -6,6 +6,8 @@ import { PlaylistTabs } from "./PlaylistTabs";
 type Props = {
   playlists: Playlist[];
   activePlaylistId: string | null;
+  /** 再生中の元のタブ。 */
+  playingPlaylistId?: string | null;
   videos: Record<string, Video>;
   watchCounts: Record<string, number>;
   currentVideoId: string | null;
@@ -22,6 +24,7 @@ type Props = {
 export function WatchPlaylistPanel({
   playlists,
   activePlaylistId,
+  playingPlaylistId = null,
   videos,
   watchCounts,
   currentVideoId,
@@ -70,7 +73,12 @@ export function WatchPlaylistPanel({
           </div>
         </div>
       </header>
-      <PlaylistTabs playlists={playlists} activePlaylistId={activePlaylistId} onSelect={onSelectPlaylist} />
+      <PlaylistTabs
+        playlists={playlists}
+        activePlaylistId={activePlaylistId}
+        playingId={playingPlaylistId}
+        onSelect={onSelectPlaylist}
+      />
       <ModeToggle value={playMode} onChange={onPlayModeChange} />
       <PlaylistQueue
         videoIds={videoIds}

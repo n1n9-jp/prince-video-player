@@ -4,12 +4,12 @@ import { Topbar } from "./components/Topbar";
 import { BrowsePage } from "./pages/BrowsePage";
 import { LibraryPage } from "./pages/LibraryPage";
 import { WatchPage } from "./pages/WatchPage";
-import { yearPlaylistId } from "./catalog/yearIndex";
 import { goToPage, pageFromHash, type Page } from "./page";
+import { displaySource, queueIds, watchTabs } from "./playback/session";
 import { usePlaybackSession } from "./playback/usePlaybackSession";
 import * as ops from "./library/ops";
 import { useLibrarySync } from "./storage/useLibrarySync";
-import { activePlaylist, emptyState, type AppState, type Playlist, type Video } from "./storage/types";
+import { activePlaylist, emptyState, type AppState, type Video } from "./storage/types";
 import { fetchChannelUploads, fetchVideoById, parseVideoId, searchVideos } from "./youtube/dataApi";
 import { loadYoutubeApi } from "./youtube/iframePlayer";
 
@@ -57,8 +57,8 @@ export function App() {
   }
 
   const sync = useLibrarySync({ stateRef, state, replace });
-  const playback = usePlaybackSession({ stateRef, update, playerRef });
-  const { yearQueue, usingYearQueue } = playback.view;
+  const playback = usePlaybackSession({ stateRef, update, playerRef, navigate: goToPage });
+  const { source, browseYear, sessionActive } = playback.view;
 
   useEffect(() => {
     void loadYoutubeApi();
@@ -70,12 +70,14 @@ export function App() {
     return () => window.removeEventListener("hashchange", onHash);
   }, []);
 
+  // 何も選ばれていなければ、表示中の元（再生の元、なければ既定）の1本目を入れる。
+  // 編集ページの追加先とは結び付けない。
   useEffect(() => {
-    const list = activePlaylist(state);
-    const first = list?.videoIds[0];
-    if (state.currentVideoId || !first) return;
+    if (state.currentVideoId) return;
+    const first = queueIds(state, { source: displaySource(state, { source, browseYear }) })[0];
+    if (!first) return;
     update((s) => (s.currentVideoId ? s : { ...s, currentVideoId: first }));
-  }, [state.currentVideoId, state.playlists, state.activePlaylistId]);
+  }, [state.currentVideoId, state.playlists, state.videos, state.unplayableIds, state.activePlaylistId, source, browseYear]);
 
   const playlist = activePlaylist(state);
   const currentVideo = state.currentVideoId ? (state.videos[state.currentVideoId] ?? null) : null;
@@ -132,8 +134,7 @@ export function App() {
   }
 
   function removeFromPlaylist(videoId: string) {
-    playback.stopIfCurrent(videoId);
-    update((s) => ops.removeFromPlaylist(s, s.activePlaylistId, videoId));
+    playback.removeFromPlaylist(stateRef.current.activePlaylistId, videoId);
   }
 
   function movePlaylist(direction: -1 | 1) {
@@ -150,25 +151,17 @@ export function App() {
   }
 
   function deletePlaylist() {
-    update((s) => ops.deletePlaylist(s, s.activePlaylistId));
-    playback.stop();
+    playback.deletePlaylist(stateRef.current.activePlaylistId);
   }
 
   const libraryVideos = useMemo(() => Object.values(state.videos), [state.videos]);
   const playlistIds = useMemo(() => new Set(playlist?.videoIds ?? []), [playlist]);
   const libraryIds = useMemo(() => new Set(Object.keys(state.videos)), [state.videos]);
-  const yearPlaylist = useMemo<Playlist | null>(
-    () =>
-      yearQueue
-        ? { id: yearPlaylistId(yearQueue.year), name: `${yearQueue.year}年`, videoIds: yearQueue.videoIds }
-        : null,
-    [yearQueue],
+  const watch = useMemo(
+    () => watchTabs(state, { source, browseYear, active: sessionActive }),
+    [state.playlists, state.activePlaylistId, source, browseYear, sessionActive],
   );
-  const watchPlaylists = useMemo(
-    () => (yearPlaylist ? [yearPlaylist, ...state.playlists] : state.playlists),
-    [yearPlaylist, state.playlists],
-  );
-  const watchActiveId = usingYearQueue && yearPlaylist ? yearPlaylist.id : state.activePlaylistId;
+  const playingPlaylistId = source?.kind === "playlist" ? watch.playingId : null;
 
   return (
     <div className="app">
@@ -192,22 +185,22 @@ export function App() {
       <BrowsePage
         active={page === "browse"}
         library={state}
-        activePlaylistId={watchActiveId}
+        playingPlaylistId={playingPlaylistId}
         actions={{
           onPlay: playback.playFromYearCard,
           onPlaySearchResult: playback.playOnce,
           onOpenYearPlaylist: playback.playYearPlaylist,
           onOpenSavedPlaylist: playback.playSavedPlaylist,
-          onYearQueue: playback.handleYearQueue,
-          onSelectYear: playback.preferYearQueue,
+          onYearQueue: playback.setBrowseYear,
         }}
       />
 
       <WatchPage
         active={page === "watch"}
         library={state}
-        playlists={watchPlaylists}
-        activePlaylistId={watchActiveId}
+        playlists={watch.tabs}
+        activePlaylistId={watch.activeId}
+        playingPlaylistId={watch.playingId}
         playerRef={playerRef}
         player={{
           video: currentVideo,
@@ -221,7 +214,7 @@ export function App() {
           onError: playback.handlePlayerError,
           onPlaying: playback.onPlaying,
           onAutoplayBlocked: playback.onAutoplayBlocked,
-          onSelectPlaylist: playback.selectWatchPlaylist,
+          onSelectPlaylist: playback.selectWatchTab,
           onPlay: (id) => playback.start(id),
           onPrev: () => playback.advance("prev"),
           onNext: () => playback.advance("next"),
@@ -251,7 +244,8 @@ export function App() {
           onAddByInput: addByInput,
           onAddChannel: addChannel,
           onAddToLibrary: addToLibrary,
-          onPlay: playback.ingestAndPlay,
+          onPlayLibraryVideo: playback.playOnce,
+          onPlaySearchResult: playback.ingestAndPlayOnce,
           onAddToPlaylist: addToPlaylist,
           onRemoveFromLibrary: removeFromLibrary,
           onClearUnplayable: (videoId) => update((s) => ops.clearUnplayable(s, videoId)),

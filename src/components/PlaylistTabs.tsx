@@ -3,6 +3,8 @@ import type { Playlist } from "../storage/types";
 type Props = {
   playlists: Playlist[];
   activePlaylistId: string | null;
+  /** 再生中の元のタブ。「再生中」の印を付ける。 */
+  playingId?: string | null;
   onSelect: (id: string) => void;
   onCreate?: () => void;
   onMove?: (direction: -1 | 1) => void;
@@ -12,6 +14,7 @@ type Props = {
 export function PlaylistTabs({
   playlists,
   activePlaylistId,
+  playingId = null,
   onSelect,
   onCreate,
   onMove,
@@ -32,6 +35,7 @@ export function PlaylistTabs({
           onClick={() => onSelect(playlist.id)}
         >
           {playlist.name}
+          {playlist.id === playingId ? <span className="chip-playing">再生中</span> : null}
         </button>
       ))}
       {editable && onCreate ? (

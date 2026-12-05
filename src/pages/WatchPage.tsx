@@ -30,15 +30,27 @@ export type WatchActions = {
 type Props = {
   active: boolean;
   library: AppState;
-  /** Saved playlists, preceded by the year queue while one is loaded. */
+  /** 再生ページのタブ: 年のタブ（あれば）と保存したプレイリスト。 */
   playlists: Playlist[];
+  /** 表示中の元のタブ。 */
   activePlaylistId: string | null;
+  /** 再生中の元のタブ（「再生中」の印を付ける）。 */
+  playingPlaylistId?: string | null;
   playerRef: RefObject<PlayerHandle | null>;
   player: PlayerView;
   actions: WatchActions;
 };
 
-export function WatchPage({ active, library, playlists, activePlaylistId, playerRef, player, actions }: Props) {
+export function WatchPage({
+  active,
+  library,
+  playlists,
+  activePlaylistId,
+  playingPlaylistId = null,
+  playerRef,
+  player,
+  actions,
+}: Props) {
   // PlayerStage は常に描画し、ページを移っても再生を続ける。表示の切り替えは CSS だけで行う。
   const display: PlayerDisplay = active ? "full" : player.sessionActive ? "mini" : "idle";
   return (
@@ -65,6 +77,7 @@ export function WatchPage({ active, library, playlists, activePlaylistId, player
       <WatchPlaylistPanel
         playlists={playlists}
         activePlaylistId={activePlaylistId}
+        playingPlaylistId={playingPlaylistId}
         videos={library.videos}
         watchCounts={library.watchCounts}
         currentVideoId={library.currentVideoId}

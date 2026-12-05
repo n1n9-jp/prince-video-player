@@ -20,6 +20,7 @@ export type Playlist = {
 export type AppState = {
   videos: Record<string, Video>;
   playlists: Playlist[];
+  /** 編集ページで選んでいるプレイリスト（追加先）。再生のキューとは関係しない。 */
   activePlaylistId: string | null;
   watchCounts: Record<string, number>;
   playMode: PlayMode;

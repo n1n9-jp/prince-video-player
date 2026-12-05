@@ -16,7 +16,8 @@ type Props = {
   onDeletePlaylist: () => void;
   onMove: (index: number, direction: -1 | 1) => void;
   onRemove: (videoId: string) => void;
-  onPlay: (videoId: string) => void;
+  /** 行から再生する。そのプレイリストを再生の元にする。 */
+  onPlay: (playlistId: string, videoId: string) => void;
 };
 
 export function EditPlaylistPanel({
@@ -86,7 +87,9 @@ export function EditPlaylistPanel({
         watchCounts={watchCounts}
         currentVideoId={currentVideoId}
         emptyHint="ライブラリから「リストへ追加」を押すと、このプレイリストに入ります。"
-        onPlay={onPlay}
+        onPlay={(videoId) => {
+          if (active) onPlay(active.id, videoId);
+        }}
         renderRowActions={(video, videoId, index) => (
           <div className="queue-actions">
             <button

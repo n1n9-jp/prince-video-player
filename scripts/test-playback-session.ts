@@ -2,18 +2,29 @@ import assert from "node:assert/strict";
 import {
   advanceSession,
   changeModeSession,
+  defaultSource,
+  deletePlaylistSession,
+  displaySource,
+  ensureSource,
   initialSession,
   playerErrorSession,
   playingSession,
   queueIds,
+  removeFromPlaylistSession,
   sameView,
+  selectWatchTabSession,
   sessionView,
+  sourceIds,
+  sourceName,
   startPlaylistSession,
   startSession,
   stopSession,
+  watchTabs,
+  withSource,
+  type QueueSource,
   type Session,
 } from "../src/playback/session.ts";
-import type { AppState, PlayMode, Video } from "../src/storage/types.ts";
+import type { AppState, Playlist, PlayMode, Video } from "../src/storage/types.ts";
 
 const IDS = ["a", "b", "c", "d", "e"];
 const TRIALS = 50;
@@ -43,12 +54,17 @@ function state(overrides: Partial<AppState> = {}): AppState {
   };
 }
 
+const P1: QueueSource = { kind: "playlist", playlistId: "p1" };
+const P2: QueueSource = { kind: "playlist", playlistId: "p2" };
+const Y1984: QueueSource = { kind: "year", year: 1984, videoIds: ["x", "y", "a"] };
+/** A playlist id that does not exist: an empty queue. */
+const GONE: QueueSource = { kind: "playlist", playlistId: "gone" };
+
 function session(overrides: Partial<Session> = {}): Session {
-  return { ...initialSession(), usingYearQueue: false, ...overrides };
+  return { ...initialSession(), source: P1, ...overrides };
 }
 
-const yearSession = (overrides: Partial<Session> = {}) =>
-  session({ yearQueue: { year: 1984, videoIds: ["x", "y", "a"] }, usingYearQueue: true, ...overrides });
+const yearSession = (overrides: Partial<Session> = {}) => session({ source: Y1984, ...overrides });
 
 function sorted(ids: string[]): string[] {
   return [...ids].sort();
@@ -60,10 +76,15 @@ function sorted(ids: string[]): string[] {
   assert.deepEqual(queueIds(state({ unplayableIds: ["b"] }), session()), ["a", "c", "d", "e"]);
   assert.deepEqual(queueIds(state(), yearSession()), ["x", "y", "a"]);
   assert.deepEqual(queueIds(state({ unplayableIds: ["y"] }), yearSession()), ["x", "a"]);
-  // year mode without a year queue falls back to the saved playlist
-  assert.deepEqual(queueIds(state(), session({ usingYearQueue: true })), IDS);
-  assert.deepEqual(queueIds(state({ activePlaylistId: null }), session()), []);
-  console.log("ok queueIds picks the year queue or the saved playlist and skips unplayable");
+  assert.deepEqual(queueIds(state(), session({ source: P2 })), ["c", "x"]);
+  // no source, or a playlist that no longer exists: empty
+  assert.deepEqual(queueIds(state(), session({ source: null })), []);
+  assert.deepEqual(queueIds(state(), session({ source: GONE })), []);
+  assert.equal(sourceIds(state(), GONE), null);
+  // videos missing from the library are skipped
+  const { b: _b, ...withoutB } = state().videos;
+  assert.deepEqual(queueIds(state({ videos: withoutB }), session()), ["a", "c", "d", "e"]);
+  console.log("ok queueIds reads only the source and skips unplayable and missing videos");
 }
 
 // view
@@ -73,11 +94,15 @@ function sorted(ids: string[]): string[] {
     sessionActive: true,
     autoplayBlocked: false,
     skipNotice: "n",
-    yearQueue: null,
-    usingYearQueue: false,
+    oneShot: false,
+    source: P1,
+    browseYear: null,
   });
-  assert.ok(sameView(sessionView(s), sessionView({ ...s, shuffleOrder: ["a"], errorStreak: 3, oneShot: true })));
+  assert.ok(sameView(sessionView(s), sessionView({ ...s, shuffleOrder: ["a"], errorStreak: 3 })));
   assert.ok(!sameView(sessionView(s), sessionView({ ...s, active: false })));
+  // the mini player hides the source name during a one-shot
+  assert.ok(!sameView(sessionView(s), sessionView({ ...s, oneShot: true })));
+  assert.ok(!sameView(sessionView(s), sessionView({ ...s, source: P2 })));
   console.log("ok sessionView exposes only what is rendered");
 }
 
@@ -104,7 +129,7 @@ function sorted(ids: string[]): string[] {
   assert.equal(startSession(state(), session(), null).play, "a");
 
   // empty queue
-  const empty = startSession(state({ activePlaylistId: null }), session({ active: true }), null);
+  const empty = startSession(state(), session({ source: null, active: true }), null);
   assert.equal(empty.play, null);
   assert.equal(empty.session.active, false);
 
@@ -152,7 +177,7 @@ function sorted(ids: string[]): string[] {
   assert.equal(advanceSession(state({ currentVideoId: "y" }), yearSession(), "next").play, "a");
 
   // empty queue stops
-  const empty = advanceSession(state({ activePlaylistId: null, currentVideoId: "a" }), session({ active: true }), "next");
+  const empty = advanceSession(state({ currentVideoId: "a" }), session({ source: GONE, active: true }), "next");
   assert.equal(empty.play, null);
   assert.equal(empty.session.active, false);
   console.log("ok advanceSession counts watches, honours autoplayNext and one-shot");
@@ -207,7 +232,8 @@ function sorted(ids: string[]): string[] {
   // shuffle: starts at the head of a fresh shuffled order, not always at the first video
   const heads = new Set<string>();
   for (let i = 0; i < TRIALS * 4; i += 1) {
-    const r = startPlaylistSession(state({ playMode: "shuffle", currentVideoId: "c" }), session(), "a");
+    const r = startPlaylistSession(state({ playMode: "shuffle", currentVideoId: "c" }), session({ source: null }), P1);
+    assert.equal(r.session.source, P1);
     assert.equal(r.play, r.session.shuffleOrder[0]);
     assert.equal(r.state.currentVideoId, r.play);
     assert.deepEqual(sorted(r.session.shuffleOrder), sorted(IDS));
@@ -217,22 +243,24 @@ function sorted(ids: string[]): string[] {
   assert.ok(heads.size > 1, "shuffle head should vary");
   // other modes start at the first video
   for (const mode of ["sequential", "leastPlayed"] as PlayMode[]) {
-    const r = startPlaylistSession(state({ playMode: mode, watchCounts: { a: 9 } }), session(), "a");
+    const r = startPlaylistSession(state({ playMode: mode, watchCounts: { a: 9 } }), session(), P1);
     assert.equal(r.play, "a");
   }
   // year queue in shuffle
   for (let i = 0; i < TRIALS; i += 1) {
-    const r = startPlaylistSession(state({ playMode: "shuffle" }), yearSession(), "x");
+    const r = startPlaylistSession(state({ playMode: "shuffle" }), session(), Y1984);
     assert.deepEqual(sorted(r.session.shuffleOrder), ["a", "x", "y"]);
     assert.equal(r.play, r.session.shuffleOrder[0]);
   }
-  // an empty queue keeps the old fallback (first, then the current video)
-  const empty = startPlaylistSession(
-    state({ playMode: "shuffle", currentVideoId: "lone" }),
-    session({ yearQueue: { year: 1, videoIds: [] }, usingYearQueue: true }),
-    null,
-  );
-  assert.equal(empty.play, "lone");
+  // sequential starts at the first playable video of the source
+  assert.equal(startPlaylistSession(state({ unplayableIds: ["c"] }), session(), P2).play, "x");
+  // an empty queue does nothing: the source and the current video stay as they are
+  const before = state({ currentVideoId: "lone" });
+  const sess = session({ active: true });
+  const empty = startPlaylistSession(before, sess, { kind: "year", year: 1, videoIds: [] });
+  assert.equal(empty.play, null);
+  assert.equal(empty.state, before);
+  assert.equal(empty.session, sess);
   console.log("ok startPlaylistSession starts a shuffle at the shuffled head and others at the first video");
 }
 
@@ -290,7 +318,7 @@ function sorted(ids: string[]): string[] {
   // the last video of a year queue: marked unplayable, then stop
   const lastYear = playerErrorSession(
     state({ currentVideoId: "x" }),
-    session({ yearQueue: { year: 1, videoIds: ["x"] }, usingYearQueue: true, active: true }),
+    session({ source: { kind: "year", year: 1, videoIds: ["x"] }, active: true }),
     101,
   );
   assert.equal(lastYear.play, null);
@@ -302,8 +330,8 @@ function sorted(ids: string[]): string[] {
 
   // the last video of a saved playlist: dropped from every playlist, then stop
   const lastSaved = playerErrorSession(
-    state({ currentVideoId: "x", activePlaylistId: "p2", unplayableIds: ["c"] }),
-    session({ active: true }),
+    state({ currentVideoId: "x", unplayableIds: ["c"] }),
+    session({ source: P2, active: true }),
     101,
   );
   assert.equal(lastSaved.play, null);
@@ -390,4 +418,197 @@ function sorted(ids: string[]): string[] {
   assert.equal(failed.session.active, false);
   assert.equal(failed.state.currentVideoId, "b");
   console.log("ok only a stop that marks the video unplayable clears currentVideoId");
+}
+
+// bug 1: the edit page's target playlist (activePlaylistId) does not steer the queue
+{
+  const sess = session({ source: P2, active: true });
+  for (const activePlaylistId of ["p1", "p2", null]) {
+    const s = state({ activePlaylistId, currentVideoId: "c" });
+    assert.deepEqual(queueIds(s, sess), ["c", "x"]);
+    assert.equal(advanceSession(s, sess, "next").play, "x");
+    assert.equal(advanceSession(s, sess, "ended").play, "x");
+  }
+  console.log("ok activePlaylistId does not change the queue (bug 1)");
+}
+
+// bug 2: the year selected on the browse page does not steer the queue
+{
+  const playingYear = yearSession({ active: true });
+  const other = { year: 1999, videoIds: ["d", "e"] };
+  assert.deepEqual(queueIds(state(), { ...playingYear, browseYear: other }), ["x", "y", "a"]);
+  assert.equal(advanceSession(state({ currentVideoId: "x" }), { ...playingYear, browseYear: other }, "ended").play, "y");
+  const playingList = session({ active: true });
+  assert.deepEqual(queueIds(state(), { ...playingList, browseYear: other }), IDS);
+  console.log("ok browseYear does not change the queue (bug 2)");
+}
+
+// bug 3: removing the playing video from a playlist stops only when that playlist is the source
+{
+  // playing "c" from P1: removing "c" from P2 keeps playing
+  const s = state({ currentVideoId: "c" });
+  const fromP1 = session({ active: true });
+  const other = removeFromPlaylistSession(s, fromP1, "p2", "c");
+  assert.deepEqual(other.state.playlists[1]?.videoIds, ["x"]);
+  assert.equal(other.state.currentVideoId, "c");
+  assert.equal(other.session, fromP1);
+  assert.ok(!other.pause);
+  // a year source is not affected either
+  const yearPlaying = yearSession({ active: true });
+  const fromYear = removeFromPlaylistSession(state({ currentVideoId: "a" }), yearPlaying, "p1", "a");
+  assert.equal(fromYear.session.active, true);
+  assert.equal(fromYear.state.currentVideoId, "a");
+
+  // the source playlist: stop and clear the current video
+  const own = removeFromPlaylistSession(s, fromP1, "p1", "c");
+  assert.deepEqual(own.state.playlists[0]?.videoIds, ["a", "b", "d", "e"]);
+  assert.equal(own.state.currentVideoId, null);
+  assert.equal(own.session.active, false);
+  assert.equal(own.pause, true);
+
+  // another video of the source playlist: keeps playing, and the removed one is skipped
+  const skip = removeFromPlaylistSession(s, fromP1, "p1", "d");
+  assert.equal(skip.session.active, true);
+  assert.equal(skip.state.currentVideoId, "c");
+  assert.equal(advanceSession(skip.state, skip.session, "ended").play, "e");
+
+  // a one-shot of the same video keeps playing
+  const once = removeFromPlaylistSession(s, session({ active: true, oneShot: true }), "p1", "c");
+  assert.equal(once.session.active, true);
+  assert.equal(once.state.currentVideoId, "c");
+
+  // nothing to remove: nothing changes
+  const none = removeFromPlaylistSession(s, fromP1, "p1", "x");
+  assert.equal(none.state, s);
+  console.log("ok removeFromPlaylistSession stops only for the source playlist (bug 3)");
+}
+
+// adding to and reordering the source playlist shows up in the next video
+{
+  const sess = session({ source: P2, active: true });
+  const p1 = state().playlists[0] as Playlist;
+  const added = state({ currentVideoId: "x", playlists: [p1, { id: "p2", name: "P2", videoIds: ["c", "x", "y"] }] });
+  assert.equal(advanceSession(added, sess, "ended").play, "y");
+  const reordered = state({
+    currentVideoId: "c",
+    playlists: [p1, { id: "p2", name: "P2", videoIds: ["y", "c", "a", "x"] }],
+  });
+  assert.equal(advanceSession(reordered, sess, "next").play, "a");
+  console.log("ok edits to the source playlist reach the next video");
+}
+
+// deletePlaylistSession
+{
+  const s = state({ currentVideoId: "c" });
+  // deleting another playlist keeps playing
+  const fromP1 = session({ active: true });
+  const other = deletePlaylistSession(s, fromP1, "p2");
+  assert.deepEqual(other.state.playlists.map((p) => p.id), ["p1"]);
+  assert.equal(other.session, fromP1);
+  assert.equal(other.state.currentVideoId, "c");
+  assert.ok(!other.pause);
+  // deleting the source: stop, drop the source, fall back to the default display
+  const own = deletePlaylistSession(s, fromP1, "p1");
+  assert.equal(own.session.active, false);
+  assert.equal(own.session.source, null);
+  assert.equal(own.pause, true);
+  assert.equal(own.state.currentVideoId, null);
+  assert.deepEqual(displaySource(own.state, own.session), P2);
+  // a one-shot keeps playing but forgets the source
+  const once = deletePlaylistSession(s, session({ active: true, oneShot: true }), "p1");
+  assert.equal(once.session.active, true);
+  assert.equal(once.session.source, null);
+  // deleting the last playlist while a year plays: currentVideoId stays
+  const single = state({ currentVideoId: "a", playlists: [{ id: "p1", name: "P1", videoIds: ["a"] }] });
+  const yearPlaying = yearSession({ active: true });
+  const last = deletePlaylistSession(single, yearPlaying, "p1");
+  assert.equal(last.state.currentVideoId, "a");
+  assert.equal(last.session, yearPlaying);
+  console.log("ok deletePlaylistSession stops only when the source is deleted");
+}
+
+// a source playlist deleted elsewhere: the current video ends, then playback stops
+{
+  const r = advanceSession(state({ currentVideoId: "c" }), session({ source: GONE, active: true }), "ended");
+  assert.equal(r.play, null);
+  assert.equal(r.session.active, false);
+  console.log("ok an ended on a missing source playlist stops");
+}
+
+// defaultSource / displaySource / ensureSource / withSource
+{
+  const year = { year: 1984, videoIds: ["x", "y"] };
+  assert.deepEqual(defaultSource(state(), year), { kind: "year", year: 1984, videoIds: ["x", "y"] });
+  // a year without videos falls back to the target playlist, then the first playlist
+  assert.deepEqual(defaultSource(state({ activePlaylistId: "p2" }), { year: 1, videoIds: [] }), P2);
+  assert.deepEqual(defaultSource(state({ activePlaylistId: "zzz" }), null), P1);
+  assert.equal(defaultSource(state({ playlists: [], activePlaylistId: null }), null), null);
+
+  // a valid source is shown as is; an invalid one falls back to the default
+  assert.equal(displaySource(state(), { source: P2, browseYear: year }), P2);
+  assert.deepEqual(displaySource(state(), { source: GONE, browseYear: year }), defaultSource(state(), year));
+  assert.deepEqual(displaySource(state(), { source: null, browseYear: null }), P1);
+
+  // ensureSource keeps a valid source and adopts the shown one otherwise
+  const valid = session({ source: P2, shuffleOrder: ["c", "x"] });
+  assert.equal(ensureSource(state(), valid), valid);
+  const adopted = ensureSource(state(), session({ source: null, browseYear: year, shuffleOrder: ["q"] }));
+  assert.deepEqual(adopted.source, { kind: "year", year: 1984, videoIds: ["x", "y"] });
+  assert.deepEqual(adopted.shuffleOrder, []);
+
+  // withSource: a new source resets the shuffle order and one-shot; the same one keeps the order
+  const sw = withSource(session({ shuffleOrder: ["a"], oneShot: true }), P2);
+  assert.equal(sw.source, P2);
+  assert.deepEqual(sw.shuffleOrder, []);
+  assert.equal(sw.oneShot, false);
+  const same = withSource(session({ shuffleOrder: ["a"], oneShot: true }), { kind: "playlist", playlistId: "p1" });
+  assert.deepEqual(same.shuffleOrder, ["a"]);
+  assert.equal(same.oneShot, false);
+  console.log("ok defaultSource, displaySource, ensureSource and withSource");
+}
+
+// watchTabs / selectWatchTabSession / sourceName
+{
+  const browse = { year: 1999, videoIds: ["d", "e"] };
+  // playing a year: that year's tab only, even when another year is selected (D2)
+  const y = watchTabs(state(), { source: Y1984, browseYear: browse, active: true });
+  assert.deepEqual(y.tabs.map((t) => t.id), ["year-1984", "p1", "p2"]);
+  assert.deepEqual(y.tabs[0]?.videoIds, ["x", "y", "a"]);
+  assert.equal(y.activeId, "year-1984");
+  assert.equal(y.playingId, "year-1984");
+  // playing a playlist: the year tab is the selected year
+  const p = watchTabs(state(), { source: P2, browseYear: browse, active: true });
+  assert.deepEqual(p.tabs.map((t) => t.id), ["year-1999", "p1", "p2"]);
+  assert.equal(p.activeId, "p2");
+  assert.equal(p.playingId, "p2");
+  // stopped: the last source stays selected, nothing is marked as playing
+  const stopped = watchTabs(state(), { source: P2, browseYear: browse, active: false });
+  assert.equal(stopped.activeId, "p2");
+  assert.equal(stopped.playingId, null);
+  // never played: the selected year (D6), without a year the target playlist
+  assert.equal(watchTabs(state(), { source: null, browseYear: browse, active: false }).activeId, "year-1999");
+  const noYear = watchTabs(state({ activePlaylistId: "p2" }), { source: null, browseYear: null, active: false });
+  assert.deepEqual(noYear.tabs.map((t) => t.id), ["p1", "p2"]);
+  assert.equal(noYear.activeId, "p2");
+  // once something has played, the target playlist does not move the selected tab (bug 1)
+  assert.equal(watchTabs(state({ activePlaylistId: "p2" }), { source: P1, browseYear: null, active: true }).activeId, "p1");
+
+  // selecting a tab switches only the source (D4)
+  const playing = session({ source: P1, active: true, oneShot: true, shuffleOrder: ["a"], browseYear: browse });
+  const toYear = selectWatchTabSession(state(), playing, "year-1999");
+  assert.deepEqual(toYear.source, { kind: "year", year: 1999, videoIds: ["d", "e"] });
+  assert.equal(toYear.active, true);
+  assert.equal(toYear.oneShot, false);
+  assert.deepEqual(toYear.shuffleOrder, []);
+  const toP2 = selectWatchTabSession(state(), playing, "p2");
+  assert.deepEqual(toP2.source, P2);
+  assert.equal(selectWatchTabSession(state(), playing, "nope"), playing);
+  // the current video keeps playing; the next one comes from the new list
+  assert.equal(advanceSession(state({ currentVideoId: "b" }), toP2, "ended").play, "c");
+
+  assert.equal(sourceName(state(), Y1984), "1984年");
+  assert.equal(sourceName(state(), P2), "P2");
+  assert.equal(sourceName(state(), GONE), null);
+  assert.equal(sourceName(state(), null), null);
+  console.log("ok watchTabs, selectWatchTabSession and sourceName");
 }

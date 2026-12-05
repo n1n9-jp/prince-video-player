@@ -1,20 +1,25 @@
 import { useCallback, useRef, useState, type RefObject } from "react";
 import type { PlayerHandle } from "../components/PlayerStage";
-import { parseYearPlaylistId } from "../catalog/yearIndex";
 import * as ops from "../library/ops";
-import { goToPage } from "../page";
+import type { Page } from "../page";
 import type { AppState, PlayMode, Video } from "../storage/types";
 import {
   advanceSession,
   changeModeSession,
+  deletePlaylistSession,
+  ensureSource,
   initialSession,
   playerErrorSession,
   playingSession,
+  removeFromPlaylistSession,
   sameView,
+  selectWatchTabSession,
   sessionView,
   startPlaylistSession,
   startSession,
   stopSession,
+  withSource,
+  type QueueSource,
   type Session,
   type SessionStep,
   type SessionView,
@@ -26,6 +31,11 @@ type Options = {
   /** App の state を同期で更新し、更新後の state を返す。 */
   update: (fn: (s: AppState) => AppState) => AppState;
   playerRef: RefObject<PlayerHandle | null>;
+  /**
+   * ページを移る。ハッシュと App の page の state を同じ呼び出しの中で変える
+   * （hashchange を待つと、再生ページへ移る直前に一瞬ミニプレーヤーが出る）。
+   */
+  navigate: (page: Page) => void;
 };
 
 /**
@@ -33,7 +43,7 @@ type Options = {
  * 値は sessionRef の1か所に持ち、描画に必要な値だけを view へ写す。
  * 判断は ./session の純粋関数が行い、ここではその結果を実行する。
  */
-export function usePlaybackSession({ stateRef, update, playerRef }: Options) {
+export function usePlaybackSession({ stateRef, update, playerRef, navigate }: Options) {
   const sessionRef = useRef<Session>(initialSession());
   const [view, setView] = useState<SessionView>(() => sessionView(sessionRef.current));
 
@@ -49,17 +59,22 @@ export function usePlaybackSession({ stateRef, update, playerRef }: Options) {
 
   function run(step: SessionStep) {
     if (step.state !== stateRef.current) update(() => step.state);
+    if (step.pause) playerRef.current?.pause();
     commit(step.session);
     if (step.play) playerRef.current?.loadAndPlay(step.play);
   }
 
+  /** 利用者の操作で再生を始める。再生の元が無効なら、表示中の元を採用する。 */
   function start(videoId?: string, options?: { once?: boolean }) {
     const s = stateRef.current;
-    run(startSession(s, sessionRef.current, videoId ?? s.currentVideoId, options));
+    run(startSession(s, ensureSource(s, sessionRef.current), videoId ?? s.currentVideoId, options));
   }
 
+  /** 次へ・前へは利用者の操作なので ensureSource を通す。「最後まで見た」は通さない。 */
   function advance(kind: "next" | "prev" | "ended") {
-    run(advanceSession(stateRef.current, sessionRef.current, kind));
+    const s = stateRef.current;
+    const sess = kind === "ended" ? sessionRef.current : ensureSource(s, sessionRef.current);
+    run(advanceSession(s, sess, kind));
   }
 
   function handlePlayerError(code: number) {
@@ -83,7 +98,7 @@ export function usePlaybackSession({ stateRef, update, playerRef }: Options) {
     commit(stopSession(sessionRef.current));
   }
 
-  /** videoId を再生中なら止める（ライブラリやプレイリストから外すとき）。 */
+  /** videoId を再生中なら止める（ライブラリから外すとき。どのキューで再生中でも止める）。 */
   function stopIfCurrent(videoId: string) {
     if (stateRef.current.currentVideoId === videoId) stop();
   }
@@ -92,68 +107,72 @@ export function usePlaybackSession({ stateRef, update, playerRef }: Options) {
     run(changeModeSession(stateRef.current, sessionRef.current, mode));
   }
 
-  function setYearMode(value: boolean) {
-    change({ usingYearQueue: value });
-  }
-
-  const handleYearQueue = useCallback((queue: YearQueue | null) => {
-    const next = { ...sessionRef.current, yearQueue: queue };
+  /** 「さがす」で選択中の年。再生中のキューには影響しない。 */
+  const setBrowseYear = useCallback((queue: YearQueue | null) => {
+    const next = { ...sessionRef.current, browseYear: queue };
     sessionRef.current = next;
-    setView((prev) => (prev.yearQueue === queue ? prev : sessionView(next)));
+    setView((prev) => (prev.browseYear === queue ? prev : sessionView(next)));
   }, []);
 
-  function preferYearQueue() {
-    setYearMode(true);
+  /** source から videoId を再生する（キューの行やカード）。 */
+  function playFrom(source: QueueSource, videoId: string) {
+    navigate("watch");
+    const s = stateRef.current;
+    run(startSession(s, withSource(sessionRef.current, source), videoId));
   }
 
-  function playFromYearCard(video: Video) {
-    setYearMode(true);
-    start(video.id);
-    goToPage("watch");
+  /** source のキュー全体を再生する。キューが空なら何もしない（ページも移らない）。 */
+  function playWhole(source: QueueSource) {
+    const step = startPlaylistSession(stateRef.current, sessionRef.current, source);
+    if (!step.play) return;
+    navigate("watch");
+    run(step);
   }
 
+  /** 「さがす」の年パネルのカード。その年を再生の元にして、その動画から始める。 */
+  function playFromYearCard(year: number, videoIds: string[], video: Video) {
+    playFrom({ kind: "year", year, videoIds }, video.id);
+  }
+
+  /** 「この年を連続再生」。 */
   function playYearPlaylist(year: number, videoIds: string[]) {
-    change({ yearQueue: { year, videoIds }, usingYearQueue: true });
-    goToPage("watch");
-    run(startPlaylistSession(stateRef.current, sessionRef.current, videoIds[0] ?? null));
+    playWhole({ kind: "year", year, videoIds });
   }
 
+  /** 保存したプレイリストを再生する。追加先（activePlaylistId）は変えない。 */
   function playSavedPlaylist(id: string) {
-    setYearMode(false);
-    const next = update((s) => (s.activePlaylistId === id ? s : { ...s, activePlaylistId: id }));
-    const list = next.playlists.find((playlist) => playlist.id === id);
-    const first = list?.videoIds.find((videoId) => next.videos[videoId] && !next.unplayableIds.includes(videoId));
-    if (!first) return;
-    goToPage("watch");
-    run(startPlaylistSession(next, sessionRef.current, first));
+    playWhole({ kind: "playlist", playlistId: id });
   }
 
-  function playFromPlaylist(videoId: string) {
-    setYearMode(false);
-    goToPage("watch");
-    start(videoId);
+  /** プレイリストの行から再生する（編集ページ）。 */
+  function playFromPlaylist(playlistId: string, videoId: string) {
+    playFrom({ kind: "playlist", playlistId }, videoId);
   }
 
-  function ingestAndPlay(video: Video) {
-    update((s) => ops.addToPlaylist(ops.addVideo(s, video), s.activePlaylistId, video.id));
-    setYearMode(false);
-    goToPage("watch");
-    start(video.id);
-  }
-
-  /** キューもプレイリストも変えずに、その1本だけを再生する（「さがす」の検索結果）。 */
+  /** キューもプレイリストも変えずに、その1本だけを再生する（検索結果、ライブラリ一覧）。 */
   function playOnce(video: Video) {
-    goToPage("watch");
+    navigate("watch");
     start(video.id, { once: true });
   }
 
-  function selectWatchPlaylist(id: string) {
-    if (parseYearPlaylistId(id) != null) {
-      setYearMode(true);
-      return;
-    }
-    setYearMode(false);
-    update((s) => (s.activePlaylistId === id ? s : { ...s, activePlaylistId: id }));
+  /** YouTube の検索結果。ライブラリへ入れて（プレイリストへは入れない）、その1本だけを再生する。 */
+  function ingestAndPlayOnce(video: Video) {
+    // ライブラリにない動画を startSession に渡すと、キューの先頭を再生してしまう。
+    update((s) => ops.addVideo(s, video));
+    playOnce(video);
+  }
+
+  /** 再生ページのタブ。再生の元だけを切り替え、いまの動画は続ける。止まっていれば表示だけ変わる。 */
+  function selectWatchTab(id: string) {
+    commit(selectWatchTabSession(stateRef.current, sessionRef.current, id));
+  }
+
+  function removeFromPlaylist(playlistId: string | null, videoId: string) {
+    run(removeFromPlaylistSession(stateRef.current, sessionRef.current, playlistId, videoId));
+  }
+
+  function deletePlaylist(playlistId: string | null) {
+    run(deletePlaylistSession(stateRef.current, sessionRef.current, playlistId));
   }
 
   return {
@@ -166,14 +185,15 @@ export function usePlaybackSession({ stateRef, update, playerRef }: Options) {
     stop,
     stopIfCurrent,
     changeMode,
-    handleYearQueue,
-    preferYearQueue,
+    setBrowseYear,
     playFromYearCard,
     playYearPlaylist,
     playSavedPlaylist,
     playFromPlaylist,
-    ingestAndPlay,
     playOnce,
-    selectWatchPlaylist,
+    ingestAndPlayOnce,
+    selectWatchTab,
+    removeFromPlaylist,
+    deletePlaylist,
   };
 }

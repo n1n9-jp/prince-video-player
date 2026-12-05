@@ -1,5 +1,6 @@
-import { incrementWatch } from "../library/ops";
-import { activePlaylist, dropFromPlaylists, type AppState, type PlayMode } from "../storage/types";
+import { parseYearPlaylistId, yearPlaylistId } from "../catalog/yearIndex";
+import { deletePlaylist, incrementWatch, removeFromPlaylist } from "../library/ops";
+import { activePlaylist, dropFromPlaylists, type AppState, type PlayMode, type Playlist } from "../storage/types";
 import { nextVideo, previousVideo, shuffledCopy, shuffleFrom, startVideo } from "./nextVideo";
 import { resolvePlaybackError } from "./playbackError";
 
@@ -9,6 +10,15 @@ import { resolvePlaybackError } from "./playbackError";
 
 export type YearQueue = { year: number; videoIds: string[] };
 
+/**
+ * 再生中のキューの元。再生を始める操作（と再生ページのタブ）でだけ変わる。
+ * - year: 再生を始めた時点の動画ID列の写し（「さがす」で別の年を選んでも変わらない）。
+ * - playlist: 保存したプレイリストのID。中身はその都度 state から読むので、編集がそのまま反映される。
+ */
+export type QueueSource =
+  | { kind: "year"; year: number; videoIds: string[] }
+  | { kind: "playlist"; playlistId: string };
+
 export type Session = {
   /** シャッフルで1周する並び。 */
   shuffleOrder: string[];
@@ -16,14 +26,14 @@ export type Session = {
   active: boolean;
   autoplayBlocked: boolean;
   skipNotice: string | null;
-  /** 年の自動プレイリスト。 */
-  yearQueue: YearQueue | null;
-  /** true なら年のキュー、false なら保存したプレイリストを再生する。 */
-  usingYearQueue: boolean;
   /** キューに関係なく1本だけ再生しているか。 */
   oneShot: boolean;
   /** 連続してエラーになった回数。 */
   errorStreak: number;
+  /** 再生中のキューの元。null なら、まだ何も再生していない（表示は defaultSource）。 */
+  source: QueueSource | null;
+  /** 「さがす」で選択中の年。表示と既定の候補にだけ使い、再生中のキューには影響しない。 */
+  browseYear: YearQueue | null;
 };
 
 /** 描画に使う値だけを取り出したもの。 */
@@ -31,8 +41,9 @@ export type SessionView = {
   sessionActive: boolean;
   autoplayBlocked: boolean;
   skipNotice: string | null;
-  yearQueue: YearQueue | null;
-  usingYearQueue: boolean;
+  oneShot: boolean;
+  source: QueueSource | null;
+  browseYear: YearQueue | null;
 };
 
 export type SessionStep = {
@@ -40,6 +51,8 @@ export type SessionStep = {
   session: Session;
   /** プレーヤーに読み込んで再生させる動画。null なら何もしない。 */
   play: string | null;
+  /** true なら、プレーヤーを一時停止する（再生中の動画を外したときなど）。 */
+  pause?: boolean;
 };
 
 export type AdvanceKind = "next" | "prev" | "ended";
@@ -50,10 +63,10 @@ export function initialSession(): Session {
     active: false,
     autoplayBlocked: false,
     skipNotice: null,
-    yearQueue: null,
-    usingYearQueue: true,
     oneShot: false,
     errorStreak: 0,
+    source: null,
+    browseYear: null,
   };
 }
 
@@ -62,8 +75,9 @@ export function sessionView(session: Session): SessionView {
     sessionActive: session.active,
     autoplayBlocked: session.autoplayBlocked,
     skipNotice: session.skipNotice,
-    yearQueue: session.yearQueue,
-    usingYearQueue: session.usingYearQueue,
+    oneShot: session.oneShot,
+    source: session.source,
+    browseYear: session.browseYear,
   };
 }
 
@@ -72,8 +86,9 @@ export function sameView(a: SessionView, b: SessionView): boolean {
     a.sessionActive === b.sessionActive &&
     a.autoplayBlocked === b.autoplayBlocked &&
     a.skipNotice === b.skipNotice &&
-    a.yearQueue === b.yearQueue &&
-    a.usingYearQueue === b.usingYearQueue
+    a.oneShot === b.oneShot &&
+    a.source === b.source &&
+    a.browseYear === b.browseYear
   );
 }
 
@@ -85,11 +100,142 @@ function patch(session: Session, changes: Partial<Session>): Session {
   return { ...session, ...changes };
 }
 
-/** いまのキュー（埋め込み不可と分かっている動画を除く）。 */
-export function queueIds(s: AppState, session: Session): string[] {
-  const year = session.usingYearQueue ? session.yearQueue : null;
-  const ids = year ? year.videoIds : (activePlaylist(s)?.videoIds ?? []);
-  return ids.filter((id) => !s.unplayableIds.includes(id));
+/** 再生の元の動画ID列。プレイリストが見つからなければ null。 */
+export function sourceIds(s: AppState, source: QueueSource | null): string[] | null {
+  if (!source) return null;
+  if (source.kind === "year") return source.videoIds;
+  return s.playlists.find((p) => p.id === source.playlistId)?.videoIds ?? null;
+}
+
+/** 再生の元が有効か（プレイリストなら、いまも存在するか）。 */
+function validSource(s: AppState, source: QueueSource | null): source is QueueSource {
+  return sourceIds(s, source) !== null;
+}
+
+export function sameSource(a: QueueSource | null, b: QueueSource | null): boolean {
+  if (a === b) return true;
+  if (!a || !b) return false;
+  if (a.kind === "playlist" || b.kind === "playlist") {
+    return a.kind === "playlist" && b.kind === "playlist" && a.playlistId === b.playlistId;
+  }
+  return a.year === b.year && a.videoIds.length === b.videoIds.length && a.videoIds.every((id, i) => b.videoIds[i] === id);
+}
+
+/**
+ * いまのキュー。再生の元の動画から、ライブラリにない動画と埋め込み不可と分かっている動画を除く。
+ * 「さがす」で選択中の年や、編集ページの追加先（activePlaylistId）は使わない。
+ */
+export function queueIds(s: AppState, session: Pick<Session, "source">): string[] {
+  const ids = sourceIds(s, session.source) ?? [];
+  return ids.filter((id) => Boolean(s.videos[id]) && !s.unplayableIds.includes(id));
+}
+
+/** まだ何も再生していないときの既定: 選択中の年（動画があれば）、なければ追加先、なければ先頭のプレイリスト。 */
+export function defaultSource(s: AppState, browseYear: YearQueue | null): QueueSource | null {
+  if (browseYear && browseYear.videoIds.length > 0) {
+    return { kind: "year", year: browseYear.year, videoIds: browseYear.videoIds };
+  }
+  const list = activePlaylist(s) ?? s.playlists[0];
+  return list ? { kind: "playlist", playlistId: list.id } : null;
+}
+
+/** 表示する元: 再生の元が有効ならそれ、無効なら既定。 */
+export function displaySource(s: AppState, session: Pick<Session, "source" | "browseYear">): QueueSource | null {
+  return validSource(s, session.source) ? session.source : defaultSource(s, session.browseYear);
+}
+
+/** 再生の元を切り替える。1本だけの再生は解除し、元が変わったときはシャッフルの並びを作り直させる。 */
+export function withSource(session: Session, source: QueueSource | null): Session {
+  if (sameSource(session.source, source)) return session.oneShot ? patch(session, { oneShot: false }) : session;
+  return patch(session, { source, shuffleOrder: [], oneShot: false });
+}
+
+/** 利用者が操作したときに、無効な再生の元を表示中の元に置き換える。 */
+export function ensureSource(s: AppState, session: Session): Session {
+  if (validSource(s, session.source)) return session;
+  return withSource(session, displaySource(s, session));
+}
+
+/** 元に当たる再生ページのタブのID。 */
+export function sourceTabId(source: QueueSource | null): string | null {
+  if (!source) return null;
+  return source.kind === "year" ? yearPlaylistId(source.year) : source.playlistId;
+}
+
+/** 元の名前（「1984年」やプレイリスト名）。見つからなければ null。 */
+export function sourceName(s: AppState, source: QueueSource | null): string | null {
+  if (!source) return null;
+  if (source.kind === "year") return `${source.year}年`;
+  return s.playlists.find((p) => p.id === source.playlistId)?.name ?? null;
+}
+
+export type WatchTabs = {
+  /** [年のタブ, ...保存したプレイリスト]。年のタブは、表示中の元が年ならその年、そうでなければ選択中の年。 */
+  tabs: Playlist[];
+  /** 選ばれているタブ（表示中の元）。 */
+  activeId: string | null;
+  /** 再生中の元のタブ。再生していなければ null。 */
+  playingId: string | null;
+};
+
+/** 再生ページのタブ。 */
+export function watchTabs(s: AppState, session: Pick<Session, "source" | "browseYear" | "active">): WatchTabs {
+  const display = displaySource(s, session);
+  const year: YearQueue | null = display?.kind === "year" ? display : session.browseYear;
+  const tabs = year
+    ? [{ id: yearPlaylistId(year.year), name: `${year.year}年`, videoIds: year.videoIds }, ...s.playlists]
+    : s.playlists;
+  const playing = session.active && validSource(s, session.source) ? session.source : null;
+  return { tabs, activeId: sourceTabId(display), playingId: sourceTabId(playing) };
+}
+
+/** 再生ページのタブを押したとき。再生の元だけを切り替え、いまの動画はそのまま続ける。 */
+export function selectWatchTabSession(s: AppState, session: Session, tabId: string): Session {
+  if (parseYearPlaylistId(tabId) != null) {
+    const tab = watchTabs(s, session).tabs.find((t) => t.id === tabId);
+    const year = parseYearPlaylistId(tabId) as number;
+    return tab ? withSource(session, { kind: "year", year, videoIds: tab.videoIds }) : session;
+  }
+  if (!s.playlists.some((p) => p.id === tabId)) return session;
+  return withSource(session, { kind: "playlist", playlistId: tabId });
+}
+
+/** 再生の元がそのプレイリストか。 */
+function playingFrom(session: Session, playlistId: string | null): boolean {
+  return session.source?.kind === "playlist" && session.source.playlistId === playlistId;
+}
+
+/**
+ * プレイリストから動画を外す。止めるのは、外したのが再生中の動画で、再生の元がそのプレイリストで、
+ * 1本だけの再生でもないときだけ。別のキューで再生中の同じ動画は止めない。
+ */
+export function removeFromPlaylistSession(
+  s: AppState,
+  session: Session,
+  playlistId: string | null,
+  videoId: string,
+): SessionStep {
+  const state = removeFromPlaylist(s, playlistId, videoId);
+  if (state === s) return { state, session, play: null };
+  const stops = s.currentVideoId === videoId && playingFrom(session, playlistId) && !session.oneShot;
+  if (!stops) return { state, session, play: null };
+  return { state: withCurrentVideo(state, null), session: stopSession(session), play: null, pause: true };
+}
+
+/**
+ * プレイリストを削除する。再生の元がそのプレイリストなら元を外し、1本だけの再生でなければ止める。
+ * 再生の元が別のものなら、再生には触れない。
+ */
+export function deletePlaylistSession(s: AppState, session: Session, playlistId: string | null): SessionStep {
+  const state = deletePlaylist(s, playlistId);
+  if (state === s || !playingFrom(session, playlistId)) return { state, session, play: null };
+  if (session.oneShot) return { state, session: patch(session, { source: null }), play: null };
+  return {
+    state: withCurrentVideo(state, null),
+    session: patch(stopSession(session), { source: null, shuffleOrder: [] }),
+    play: null,
+    pause: true,
+  };
 }
 
 function nextInput(s: AppState, session: Session, videoIds: string[]) {
@@ -128,12 +274,14 @@ export function startSession(
 }
 
 /**
- * プレイリスト全体を再生する。シャッフルではシャッフルした並びの先頭から、
- * それ以外では first（プレイリストの1本目）から始める。
+ * source のキュー全体を再生する。シャッフルではシャッフルした並びの先頭から、
+ * それ以外ではキューの1本目から始める。キューが空なら何もしない。
  */
-export function startPlaylistSession(s: AppState, session: Session, first: string | null): SessionStep {
-  const fromShuffleHead = s.playMode === "shuffle" && queueIds(s, session).length > 0;
-  return startSession(s, session, fromShuffleHead ? null : (first ?? s.currentVideoId));
+export function startPlaylistSession(s: AppState, session: Session, source: QueueSource): SessionStep {
+  const sess = withSource(session, source);
+  const first = queueIds(s, sess)[0];
+  if (!first) return { state: s, session, play: null };
+  return startSession(s, sess, s.playMode === "shuffle" ? null : first);
 }
 
 /** 次へ・前へ・最後まで見たときに、次の動画へ進む。 */
@@ -163,12 +311,11 @@ export function advanceSession(s: AppState, session: Session, kind: AdvanceKind)
 
 /** プレーヤーのエラーへの対応。判断は resolvePlaybackError に任せ、その Action を state とセッションへ反映する。 */
 export function playerErrorSession(s: AppState, session: Session, code: number): SessionStep {
-  const year = session.usingYearQueue && session.yearQueue !== null;
   const action = resolvePlaybackError({
     code,
     currentVideoId: s.currentVideoId,
     queueIds: queueIds(s, session),
-    queueSource: year ? "year" : "saved",
+    queueSource: session.source?.kind === "playlist" ? "saved" : "year",
     oneShot: session.oneShot,
     mode: s.playMode,
     watchCounts: s.watchCounts,

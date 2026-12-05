@@ -28,14 +28,16 @@ export type LibraryActions = {
   onDeletePlaylist: () => void;
   onMoveInPlaylist: (index: number, direction: -1 | 1) => void;
   onRemoveFromPlaylist: (videoId: string) => void;
-  onPlayFromPlaylist: (videoId: string) => void;
+  onPlayFromPlaylist: (playlistId: string, videoId: string) => void;
   // adding videos
   onSearch: (query: string) => Promise<void>;
   onAddByInput: (input: string) => Promise<void>;
   onAddChannel: (input: string) => Promise<string>;
   onAddToLibrary: (video: Video) => void;
-  // library list
-  onPlay: (video: Video) => void;
+  // library list: plays that one video only, without adding it to a playlist
+  onPlayLibraryVideo: (video: Video) => void;
+  // YouTube search results: adds the video to the library (not to a playlist) and plays it once
+  onPlaySearchResult: (video: Video) => void;
   onAddToPlaylist: (videoId: string) => void;
   onRemoveFromLibrary: (videoId: string) => void;
   onClearUnplayable: (videoId: string) => void;
@@ -96,7 +98,7 @@ export function LibraryPage({ active, library, derived, search, actions }: Props
           videoTags={library.videoTags}
           onSelectPlaylist={actions.onSelectPlaylist}
           onOpenPlaylistTab={() => openTab("playlist")}
-          onPlay={actions.onPlay}
+          onPlay={actions.onPlayLibraryVideo}
           onAddToPlaylist={actions.onAddToPlaylist}
           onRemoveFromLibrary={actions.onRemoveFromLibrary}
           onClearUnplayable={actions.onClearUnplayable}
@@ -132,7 +134,7 @@ export function LibraryPage({ active, library, derived, search, actions }: Props
           onAddByInput={actions.onAddByInput}
           onAddChannel={actions.onAddChannel}
           onAddToLibrary={actions.onAddToLibrary}
-          onPlay={actions.onPlay}
+          onPlay={actions.onPlaySearchResult}
         />
       </div>
     </div>

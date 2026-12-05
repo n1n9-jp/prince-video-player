@@ -2,23 +2,24 @@ import { YearExplore } from "../components/YearExplore";
 import type { AppState, Video } from "../storage/types";
 
 export type BrowseActions = {
-  onPlay: (video: Video) => void;
+  /** 年パネルのカード。その年（playableIds）を再生の元にして、video から始める。 */
+  onPlay: (year: number, playableIds: string[], video: Video) => void;
   onPlaySearchResult: (video: Video) => void;
   onOpenYearPlaylist: (year: number, videoIds: string[]) => void;
   onOpenSavedPlaylist: (id: string) => void;
+  /** 選択中の年を知らせる。再生中のキューは変えない。 */
   onYearQueue: (queue: { year: number; videoIds: string[] } | null) => void;
-  onSelectYear: () => void;
 };
 
 type Props = {
   active: boolean;
   library: AppState;
-  /** Highlighted playlist: the year queue while it is in use, otherwise the saved active one. */
-  activePlaylistId: string | null;
+  /** 再生中のキューの元になっている保存したプレイリスト。再生していなければ null。 */
+  playingPlaylistId: string | null;
   actions: BrowseActions;
 };
 
-export function BrowsePage({ active, library, activePlaylistId, actions }: Props) {
+export function BrowsePage({ active, library, playingPlaylistId, actions }: Props) {
   return (
     <div className="browse-page" hidden={!active}>
       <YearExplore
@@ -27,13 +28,12 @@ export function BrowsePage({ active, library, activePlaylistId, actions }: Props
         unplayableIds={library.unplayableIds}
         watchCounts={library.watchCounts}
         savedPlaylists={library.playlists}
-        activePlaylistId={activePlaylistId}
+        playingPlaylistId={playingPlaylistId}
         onPlay={actions.onPlay}
         onPlaySearchResult={actions.onPlaySearchResult}
         onOpenYearPlaylist={actions.onOpenYearPlaylist}
         onOpenSavedPlaylist={actions.onOpenSavedPlaylist}
         onYearQueue={actions.onYearQueue}
-        onSelectYear={actions.onSelectYear}
       />
     </div>
   );
