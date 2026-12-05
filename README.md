@@ -19,7 +19,7 @@ VITE_YOUTUBE_API_KEY=your_key_here
 
 Worker は Google へ `Referer: https://prince-tube.tokyo-air.workers.dev/` を付ける。キーのウェブサイト制限にこの URL が入っていること。
 
-検索は 1 日 100 回までです。同じ検索語はブラウザにキャッシュし、リロードでは再検索しません。
+検索の回数は YouTube Data API の割り当てで決まる。`search.list` は 1 回 100 ユニット、既定の割り当ては 1 日 10,000 ユニットで、このページの 1 回の検索は `search.list` を最大 3 回呼ぶ（候補が足りないときだけ 2 回目、「live」付きの 3 回目）。埋め込み可否の確認（`videos.list`）も加わるため、目安は 1 日およそ 33 回。単価は [公式のページ](https://developers.google.com/youtube/v3/determine_quota_cost) を参照。使い切ると画面に割り当て超過のメッセージが出て、太平洋時間の午前 0 時にリセットされる。同じ検索語はブラウザにキャッシュし（直近 30 件）、リロードでは再検索しない。
 
 ## 起動
 
@@ -56,13 +56,13 @@ npm run dev
 npm run catalog:import
 ```
 
-MusicBrainz の再取得をせず overlays だけ反映する:
+MusicBrainz の再取得をせず overlays だけ反映する。`scripts/.cache` が必要で、無いときは何も書き込まずに終了するので、先に `npm run catalog:import` を実行する:
 
 ```
 npm run catalog:build
 ```
 
-タイトル照合の回帰:
+テスト（`scripts/test-*.ts` をすべて実行する。タイトル照合の回帰を含む）:
 
 ```
 npm test

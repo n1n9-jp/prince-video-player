@@ -39,13 +39,13 @@ npm run catalog:import
 
 中身は `node scripts/import-musicbrainz.mjs` のあと `node scripts/build-catalog.mjs`。MusicBrainz は 1 リクエストあたり約 1.1 秒空ける。初回は数分かかる。キャッシュがあれば import はキャッシュを使う。
 
-キャッシュを使わず overlays だけ反映する:
+MusicBrainz の再取得をせず overlays だけ反映する。`scripts/.cache` が必要で、無いときは何も書き込まずに終了するので、先に `npm run catalog:import` を実行する:
 
 ```
 npm run catalog:build
 ```
 
-タイトル照合がスターター動画で壊れていないか:
+テスト（`scripts/test-*.ts` をすべて実行する。タイトル照合がスターター動画で壊れていないかも含む）:
 
 ```
 npm test
