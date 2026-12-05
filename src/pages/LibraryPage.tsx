@@ -1,4 +1,6 @@
+import { useState } from "react";
 import { AddPanel } from "../components/AddPanel";
+import { EditTabs, panelId, tabId, type EditTab } from "../components/EditTabs";
 import { LibraryPanel } from "../components/LibraryPanel";
 import { EditPlaylistPanel } from "../components/EditPlaylistPanel";
 import type { AppState, Video } from "../storage/types";
@@ -48,48 +50,81 @@ type Props = {
   actions: LibraryActions;
 };
 
+type EditTabId = "library" | "playlist" | "add";
+
+const TABS: EditTab<EditTabId>[] = [
+  { id: "library", label: "ライブラリ" },
+  { id: "playlist", label: "プレイリスト" },
+  { id: "add", label: "追加" },
+];
+
+const ID_PREFIX = "edit";
+
 export function LibraryPage({ active, library, derived, search, actions }: Props) {
+  const [tab, setTab] = useState<EditTabId>("library");
+
+  // Every panel stays mounted (only hidden) so typed text, filters and search results survive a tab switch.
+  function panelProps(id: EditTabId) {
+    return {
+      id: panelId(ID_PREFIX, id),
+      role: "tabpanel" as const,
+      "aria-labelledby": tabId(ID_PREFIX, id),
+      hidden: tab !== id,
+    };
+  }
+
   return (
     <div className="library-page" hidden={!active}>
-      <EditPlaylistPanel
-        playlists={library.playlists}
-        activePlaylistId={library.activePlaylistId}
-        videos={library.videos}
-        watchCounts={library.watchCounts}
-        currentVideoId={library.currentVideoId}
-        onSelectPlaylist={actions.onSelectPlaylist}
-        onCreatePlaylist={actions.onCreatePlaylist}
-        onMovePlaylist={actions.onMovePlaylist}
-        onRenamePlaylist={actions.onRenamePlaylist}
-        onDeletePlaylist={actions.onDeletePlaylist}
-        onMove={actions.onMoveInPlaylist}
-        onRemove={actions.onRemoveFromPlaylist}
-        onPlay={actions.onPlayFromPlaylist}
-      />
-      <AddPanel
-        libraryIds={derived.libraryIds}
-        results={search.results}
-        searched={search.searched}
-        searchError={search.error}
-        searchBusy={search.busy}
-        onSearch={actions.onSearch}
-        onAddByInput={actions.onAddByInput}
-        onAddChannel={actions.onAddChannel}
-        onAddToLibrary={actions.onAddToLibrary}
-        onPlay={actions.onPlay}
-      />
-      <LibraryPanel
-        videos={derived.libraryVideos}
-        playlistIds={derived.playlistIds}
-        unplayableIds={library.unplayableIds}
-        watchCounts={library.watchCounts}
-        videoTags={library.videoTags}
-        onPlay={actions.onPlay}
-        onAddToPlaylist={actions.onAddToPlaylist}
-        onRemoveFromLibrary={actions.onRemoveFromLibrary}
-        onAddSongTag={actions.onAddSongTag}
-        onRemoveSongTag={actions.onRemoveSongTag}
-      />
+      <EditTabs tabs={TABS} value={tab} onChange={setTab} idPrefix={ID_PREFIX} label="編集の区画" />
+      <div {...panelProps("library")}>
+        <LibraryPanel
+          videos={derived.libraryVideos}
+          playlists={library.playlists}
+          activePlaylistId={library.activePlaylistId}
+          playlistIds={derived.playlistIds}
+          unplayableIds={library.unplayableIds}
+          watchCounts={library.watchCounts}
+          videoTags={library.videoTags}
+          onSelectPlaylist={actions.onSelectPlaylist}
+          onOpenPlaylistTab={() => setTab("playlist")}
+          onPlay={actions.onPlay}
+          onAddToPlaylist={actions.onAddToPlaylist}
+          onRemoveFromLibrary={actions.onRemoveFromLibrary}
+          onAddSongTag={actions.onAddSongTag}
+          onRemoveSongTag={actions.onRemoveSongTag}
+        />
+      </div>
+      <div {...panelProps("playlist")}>
+        <EditPlaylistPanel
+          playlists={library.playlists}
+          activePlaylistId={library.activePlaylistId}
+          videos={library.videos}
+          watchCounts={library.watchCounts}
+          currentVideoId={library.currentVideoId}
+          onSelectPlaylist={actions.onSelectPlaylist}
+          onCreatePlaylist={actions.onCreatePlaylist}
+          onMovePlaylist={actions.onMovePlaylist}
+          onRenamePlaylist={actions.onRenamePlaylist}
+          onDeletePlaylist={actions.onDeletePlaylist}
+          onMove={actions.onMoveInPlaylist}
+          onRemove={actions.onRemoveFromPlaylist}
+          onPlay={actions.onPlayFromPlaylist}
+        />
+      </div>
+      <div {...panelProps("add")}>
+        <AddPanel
+          libraryIds={derived.libraryIds}
+          results={search.results}
+          searched={search.searched}
+          searchError={search.error}
+          searchBusy={search.busy}
+          onSearch={actions.onSearch}
+          onAddByInput={actions.onAddByInput}
+          onAddChannel={actions.onAddChannel}
+          onAddToLibrary={actions.onAddToLibrary}
+          onPlay={actions.onPlay}
+        />
+      </div>
     </div>
   );
 }

@@ -78,6 +78,7 @@ export function AddPanel({
 
   return (
     <section className="shelf">
+      <p className="add-hint">追加した動画は『ライブラリ』タブに並びます。</p>
       <header className="shelf-head">
         <h2>YouTube から探す</h2>
         {youtubeReady === false && (

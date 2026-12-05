@@ -28,6 +28,7 @@
 
   .watch-page,
   .browse-page,
+  .library-page,
   .shelf {
     width: calc(100% - 1.5rem);
   }

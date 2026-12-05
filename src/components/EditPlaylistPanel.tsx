@@ -80,7 +80,7 @@ export function EditPlaylistPanel({
         videos={videos}
         watchCounts={watchCounts}
         currentVideoId={currentVideoId}
-        emptyHint="ライブラリから「リストへ」を押すと、このプレイリストに入ります。"
+        emptyHint="ライブラリから「リストへ追加」を押すと、このプレイリストに入ります。"
         onPlay={onPlay}
         renderRowActions={(video, videoId, index) => (
           <div className="queue-actions">

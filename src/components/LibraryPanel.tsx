@@ -2,17 +2,21 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { catalogIndex } from "../catalog";
 import type { VideoTagging } from "../catalog/types";
 import { buildSearchIndex, searchVideos, type KindFilter } from "../library/search";
-import type { Video } from "../storage/types";
+import type { Playlist, Video } from "../storage/types";
 import { VideoCard } from "./VideoCard";
 
 const PAGE_SIZE = 60;
 
 type Props = {
   videos: Video[];
+  playlists: Playlist[];
+  activePlaylistId: string | null;
   playlistIds: Set<string>;
   unplayableIds: string[];
   watchCounts: Record<string, number>;
   videoTags: Record<string, VideoTagging>;
+  onSelectPlaylist: (id: string) => void;
+  onOpenPlaylistTab: () => void;
   onPlay: (video: Video) => void;
   onAddToPlaylist: (videoId: string) => void;
   onRemoveFromLibrary: (videoId: string) => void;
@@ -22,10 +26,14 @@ type Props = {
 
 export function LibraryPanel({
   videos,
+  playlists,
+  activePlaylistId,
   playlistIds,
   unplayableIds,
   watchCounts,
   videoTags,
+  onSelectPlaylist,
+  onOpenPlaylistTab,
   onPlay,
   onAddToPlaylist,
   onRemoveFromLibrary,
@@ -33,6 +41,7 @@ export function LibraryPanel({
   onRemoveSongTag,
 }: Props) {
   const blocked = useMemo(() => new Set(unplayableIds), [unplayableIds]);
+  const hasTarget = playlists.some((playlist) => playlist.id === activePlaylistId);
   const [kind, setKind] = useState<KindFilter>("all");
   const [query, setQuery] = useState("");
   const [applied, setApplied] = useState("");
@@ -93,6 +102,39 @@ export function LibraryPanel({
         </p>
       </header>
       <div className="library-filters">
+        <div className="library-target">
+          {playlists.length === 0 ? (
+            <>
+              <span className="library-target-label">追加先</span>
+              <span className="library-target-none">プレイリストがありません</span>
+              <button type="button" className="btn-text" onClick={onOpenPlaylistTab}>
+                プレイリストのタブへ
+              </button>
+            </>
+          ) : (
+            <>
+              <label htmlFor="library-target-select" className="library-target-label">
+                追加先
+              </label>
+              <select
+                id="library-target-select"
+                value={hasTarget ? (activePlaylistId ?? "") : ""}
+                onChange={(event) => onSelectPlaylist(event.target.value)}
+              >
+                {hasTarget ? null : (
+                  <option value="" disabled>
+                    選んでください
+                  </option>
+                )}
+                {playlists.map((playlist) => (
+                  <option key={playlist.id} value={playlist.id}>
+                    {playlist.name}
+                  </option>
+                ))}
+              </select>
+            </>
+          )}
+        </div>
         <input
           value={query}
           autoComplete="off"
@@ -153,10 +195,10 @@ export function LibraryPanel({
                       <button
                         type="button"
                         className="btn-text"
-                        disabled={inPlaylist || unplayable}
+                        disabled={inPlaylist || unplayable || !hasTarget}
                         onClick={() => onAddToPlaylist(video.id)}
                       >
-                        {unplayable ? "埋込不可" : inPlaylist ? "リスト済" : "リストへ"}
+                        {unplayable ? "埋込不可" : inPlaylist ? "追加済み" : "リストへ追加"}
                       </button>
                       <button type="button" className="btn-text" onClick={() => onRemoveFromLibrary(video.id)}>
                         削除

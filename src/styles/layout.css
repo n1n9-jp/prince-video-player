@@ -17,6 +17,11 @@
   margin: 1.5rem auto 2rem;
 }
 
+.library-page {
+  width: min(1754px, calc(100% - 3rem));
+  margin: 1.5rem auto 3rem;
+}
+
 .watch-page .stage-player {
   grid-area: player;
 }

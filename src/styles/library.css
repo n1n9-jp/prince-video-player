@@ -150,12 +150,15 @@
 
 .library-filters {
   display: flex;
+  flex-wrap: wrap;
+  align-items: center;
   gap: 0.6rem;
   margin: -0.35rem 0 1rem;
 }
 
 .library-filters input,
 .library-filters select {
+  min-width: 0;
   border: 1px solid var(--line);
   border-radius: 999px;
   background: var(--raised);
@@ -163,6 +166,93 @@
 }
 
 .library-filters input {
-  flex: 1;
-  min-width: 0;
+  flex: 1 1 14rem;
+}
+
+/* 追加先（「リストへ追加」で入るプレイリスト） */
+.library-target {
+  display: flex;
+  flex: 1 1 100%;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem 0.6rem;
+}
+
+.library-target-label {
+  color: var(--ink-soft);
+  font-size: 0.8rem;
+  font-weight: 500;
+}
+
+.library-target select {
+  max-width: 100%;
+}
+
+.library-target-none {
+  color: var(--ink-soft);
+}
+
+.library-more {
+  display: flex;
+  justify-content: center;
+  margin: 2rem 0 1rem;
+}
+
+/* 編集ページのタブ（.chip とトップバーの .mode に合わせた配色） */
+.edit-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 0.6rem;
+}
+
+.edit-tab {
+  appearance: none;
+  border: 0;
+  border-radius: 8px;
+  background: var(--plum-deep);
+  color: var(--ink-soft);
+  padding: 0.4rem 1rem;
+  font-size: 0.85rem;
+  font-weight: 500;
+}
+
+.edit-tab:hover {
+  color: var(--ink);
+}
+
+.edit-tab.on {
+  background: var(--plum);
+  color: var(--gold);
+  font-weight: 600;
+}
+
+@media (pointer: coarse) {
+  .edit-tab {
+    min-height: 40px;
+  }
+}
+
+/* 編集ページの中では、各区画はページの幅いっぱいに置く */
+.library-page .shelf,
+.library-page .shelf:last-child,
+.library-page .playlist-editor {
+  width: auto;
+  margin: 1.25rem 0 0;
+}
+
+.add-hint {
+  margin: 0 0 0.9rem;
+  color: var(--ink-soft);
+}
+
+/* プレイリストのタブでは、キューを最後まで縦に並べる（ドック用の高さの上限とスクロールを使わない） */
+.library-page .playlist-editor {
+  overflow: visible;
+}
+
+.library-page .queue {
+  max-height: none;
+  overflow: visible;
 }
