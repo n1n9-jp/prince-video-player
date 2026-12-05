@@ -95,7 +95,7 @@ function base(): AppState {
   const kept = mergeRemote(local, behind);
   assert.equal(kept, local);
   assert.equal(kept.watchCounts, local.watchCounts);
-  // Counts for videos no longer in the catalog are kept, as in mergeStates.
+  // Counts for videos no longer in the catalog are kept.
   const orphan: AppState = { ...structuredClone(local), watchCounts: { gone: 9 } };
   assert.equal(mergeRemote(local, orphan).watchCounts.gone, 9);
   console.log("ok watchCounts take the larger value per video");

@@ -1,7 +1,7 @@
 import { hydrateState } from "./hydrate";
 import type { AppState } from "./types";
 
-// Take the larger count per video. Ids missing from the catalog are kept, as in mergeStates.
+// Take the larger count per video. Ids missing from the catalog are kept.
 // Returns `local` itself when nothing grew, so an unchanged merge keeps its reference.
 function mergeWatchCounts(local: Record<string, number>, remote: Record<string, number>): Record<string, number> {
   let merged: Record<string, number> | null = null;

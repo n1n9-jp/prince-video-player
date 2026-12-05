@@ -126,45 +126,6 @@ export function isStarterShaped(state: AppState): boolean {
   return ids.length <= STARTER_VIDEOS.length && ids.every((id) => STARTER_IDS.has(id));
 }
 
-export function mergeStates(base: AppState, incoming: AppState): AppState {
-  const videos = { ...base.videos, ...incoming.videos };
-  const playlistsById = new Map<string, Playlist>();
-  for (const playlist of [...base.playlists, ...incoming.playlists]) {
-    const existing = playlistsById.get(playlist.id);
-    if (!existing) {
-      playlistsById.set(playlist.id, { ...playlist, videoIds: uniqueIds(playlist.videoIds) });
-      continue;
-    }
-    playlistsById.set(playlist.id, {
-      ...existing,
-      name: playlist.name || existing.name,
-      videoIds: uniqueIds([...existing.videoIds, ...playlist.videoIds]),
-    });
-  }
-  const watchCounts = { ...base.watchCounts };
-  for (const [id, count] of Object.entries(incoming.watchCounts)) {
-    watchCounts[id] = Math.max(watchCounts[id] ?? 0, count);
-  }
-  const videoTags = { ...base.videoTags };
-  for (const [id, tagging] of Object.entries(incoming.videoTags)) {
-    const current = videoTags[id];
-    if (!current || tagging.source === "manual" || current.source !== "manual") videoTags[id] = tagging;
-  }
-  return {
-    videos,
-    playlists: [...playlistsById.values()],
-    activePlaylistId: incoming.activePlaylistId ?? base.activePlaylistId,
-    watchCounts,
-    playMode: incoming.playMode ?? base.playMode,
-    currentVideoId: incoming.currentVideoId ?? base.currentVideoId,
-    unplayableIds: uniqueIds([...base.unplayableIds, ...incoming.unplayableIds]),
-    autoplayNext: incoming.autoplayNext,
-    starterVersion: Math.max(base.starterVersion, incoming.starterVersion),
-    videoTags,
-    dataRev: Math.max(base.dataRev, incoming.dataRev),
-  };
-}
-
 export function isDangerousReplace(existing: AppState, incoming: AppState): boolean {
   const before = videoCount(existing);
   const after = videoCount(incoming);

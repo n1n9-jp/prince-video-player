@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { STARTER_VIDEOS } from "../src/storage/seed.ts";
 import { hydrateState } from "../src/storage/hydrate.ts";
-import { isDangerousReplace, isStarterShaped, mergeStates, parseState } from "../src/storage/parse.ts";
-import { loadCanonicalLibrary, pullLibrary, pushLibrary } from "../src/storage/remoteStore.ts";
+import { isDangerousReplace, isStarterShaped, parseState } from "../src/storage/parse.ts";
+import { pullLibrary, pushLibrary } from "../src/storage/remoteStore.ts";
 import type { AppState, Video } from "../src/storage/types.ts";
 
 function video(id: string, title = id): Video {
@@ -72,23 +72,6 @@ assert.ok(mismatched);
 assert.ok(mismatched.videos["real-id"]);
 assert.equal(mismatched.playMode, "leastPlayed");
 console.log("ok parse keeps a video whose object key does not match id");
-
-const merged = mergeStates(sample(2), {
-  ...sample(3),
-  playlists: [
-    { id: "p1", name: "Mine+", videoIds: ["vid2"] },
-    { id: "p2", name: "Second", videoIds: ["vid0"] },
-  ],
-  watchCounts: { vid0: 1, vid2: 9 },
-  videoTags: { vid2: { songIds: ["s1"], releaseIds: [], source: "manual", confidence: "high" } },
-});
-assert.equal(Object.keys(merged.videos).length, 3);
-assert.deepEqual(merged.playlists.find((p) => p.id === "p1")?.videoIds, ["vid0", "vid1", "vid2"]);
-assert.equal(merged.playlists.length, 2);
-assert.equal(merged.watchCounts.vid0, 4);
-assert.equal(merged.watchCounts.vid2, 9);
-assert.equal(merged.videoTags.vid2?.source, "manual");
-console.log("ok merge unions videos, playlists, and watch counts");
 
 const rich = sample(12);
 const emptyParsed = parseState({ videos: {}, playlists: [], starterVersion: 0 });
@@ -166,17 +149,31 @@ function mockFetch(respond: (call: FetchCall) => Response | Promise<Response>): 
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
 
-mockFetch(() => json(rich));
-assert.equal(Object.keys((await loadCanonicalLibrary()).state?.videos ?? {}).length, 12);
+const pullCalls = mockFetch(() => json(rich));
+const pulled = await pullLibrary();
+assert.equal(pulled.kind, "ok");
+if (pulled.kind === "ok") assert.equal(Object.keys(pulled.state.videos).length, 12);
+assert.equal(pullCalls.length, 1);
+assert.equal(pullCalls[0]?.init?.method, undefined, "pull is a GET");
+mockFetch(() => json({ error: "empty" }, 404));
+assert.deepEqual(await pullLibrary(), { kind: "empty" });
+console.log("ok pullLibrary returns the server library, or empty on 404");
+
 mockFetch(() => json({ error: "nope" }, 500));
-assert.equal((await loadCanonicalLibrary()).state, null);
-mockFetch(() => json({ nothing: true }));
-assert.equal(await pullLibrary(), null);
+assert.deepEqual(await pullLibrary(), { kind: "error", reason: "load failed (500)" });
+mockFetch(() => json({ error: "forbidden" }, 403));
+assert.equal((await pullLibrary()).kind, "error");
 mockFetch(() => {
   throw new Error("offline");
 });
-assert.equal((await loadCanonicalLibrary()).state, null);
-console.log("ok loadCanonicalLibrary adopts the server library and returns null when it is unavailable");
+assert.deepEqual(await pullLibrary(), { kind: "error", reason: "network" });
+mockFetch(() => new Response("<html>not json</html>", { status: 200 }));
+assert.deepEqual(await pullLibrary(), { kind: "error", reason: "unreadable body" });
+mockFetch(() => json({ nothing: true }));
+assert.equal((await pullLibrary()).kind, "error");
+mockFetch(() => json("just a string"));
+assert.deepEqual(await pullLibrary(), { kind: "error", reason: "unreadable body" });
+console.log("ok pullLibrary reports network errors, non-404 failures, and unreadable bodies as errors");
 
 const starterCalls = mockFetch(() => json({}));
 assert.deepEqual(await pushLibrary(empty), { ok: true });

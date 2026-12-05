@@ -8,9 +8,7 @@ import { parseYearPlaylistId, yearPlaylistId } from "./catalog/yearIndex";
 import { goToPage, pageFromHash, type Page } from "./page";
 import { nextVideo, previousVideo, shuffledCopy, startVideo } from "./playback/nextVideo";
 import * as ops from "./library/ops";
-import { hydrateState } from "./storage/hydrate";
-import { isStarterShaped } from "./storage/parse";
-import { loadCanonicalLibrary, pullLibrary, pushLibrary } from "./storage/remoteStore";
+import { useLibrarySync } from "./storage/useLibrarySync";
 import { activePlaylist, dropFromPlaylists, emptyState, type AppState, type PlayMode, type Playlist, type Video } from "./storage/types";
 import { fetchChannelUploads, fetchVideoById, parseVideoId, searchVideos } from "./youtube/dataApi";
 import { loadYoutubeApi } from "./youtube/iframePlayer";
@@ -34,7 +32,6 @@ export function App() {
   const [searched, setSearched] = useState(false);
   const [searchBusy, setSearchBusy] = useState(false);
   const [page, setPage] = useState<Page>(pageFromHash);
-  const [ready, setReady] = useState(false);
   const [yearQueue, setYearQueue] = useState<{ year: number; videoIds: string[] } | null>(null);
   const [usingYearQueue, setUsingYearQueue] = useState(true);
 
@@ -45,7 +42,6 @@ export function App() {
   const yearQueueRef = useRef(yearQueue);
   const usingYearQueueRef = useRef(usingYearQueue);
   const playerRef = useRef<PlayerHandle>(null);
-  const readyRef = useRef(false);
   stateRef.current = state;
   shuffleRef.current = shuffleOrder;
   yearQueueRef.current = yearQueue;
@@ -82,6 +78,8 @@ export function App() {
     return bumped;
   }
 
+  const sync = useLibrarySync({ stateRef, state, replace });
+
   function setYearMode(value: boolean) {
     usingYearQueueRef.current = value;
     setUsingYearQueue(value);
@@ -95,73 +93,6 @@ export function App() {
     const onHash = () => setPage(pageFromHash());
     window.addEventListener("hashchange", onHash);
     return () => window.removeEventListener("hashchange", onHash);
-  }, []);
-
-  useEffect(() => {
-    if (!ready) return;
-    if (isStarterShaped(state)) return;
-    const timer = window.setTimeout(() => {
-      void pushLibrary(stateRef.current).then((result) => {
-        if (result.ok || !result.kept) return;
-        replace(hydrateState(result.kept));
-      });
-    }, 400);
-    return () => window.clearTimeout(timer);
-  }, [ready, state]);
-
-  useEffect(() => {
-    if (!ready) return;
-    function flush() {
-      const current = stateRef.current;
-      if (isStarterShaped(current)) return;
-      void pushLibrary(current);
-    }
-    function onHide() {
-      if (document.visibilityState === "hidden") flush();
-    }
-    window.addEventListener("pagehide", flush);
-    window.addEventListener("hashchange", flush);
-    document.addEventListener("visibilitychange", onHide);
-    return () => {
-      window.removeEventListener("pagehide", flush);
-      window.removeEventListener("hashchange", flush);
-      document.removeEventListener("visibilitychange", onHide);
-    };
-  }, [ready]);
-
-  useEffect(() => {
-    let cancelled = false;
-
-    async function readServer() {
-      const loaded = await loadCanonicalLibrary();
-      if (cancelled) return;
-      const next = loaded.state ? hydrateState(loaded.state) : hydrateState(emptyState());
-      replace(next);
-      readyRef.current = true;
-      setReady(true);
-    }
-
-    async function refreshFromServer() {
-      if (!readyRef.current) return;
-      const current = stateRef.current;
-      if (!isStarterShaped(current)) await pushLibrary(current);
-      const remote = await pullLibrary();
-      if (cancelled || !remote) return;
-      replace(hydrateState(remote));
-    }
-
-    void readServer();
-    const onFocus = () => {
-      if (document.visibilityState === "hidden") return;
-      void refreshFromServer();
-    };
-    window.addEventListener("focus", onFocus);
-    document.addEventListener("visibilitychange", onFocus);
-    return () => {
-      cancelled = true;
-      window.removeEventListener("focus", onFocus);
-      document.removeEventListener("visibilitychange", onFocus);
-    };
   }, []);
 
   useEffect(() => {
@@ -451,12 +382,20 @@ export function App() {
 
   return (
     <div className="app">
-      {!ready ? (
+      {sync.status === "loading" ? (
         <p className="library-loading" role="status">
           サーバーのライブラリを読み込んでいます…
         </p>
       ) : null}
-      <div hidden={!ready}>
+      {sync.status === "error" ? (
+        <div className="library-loading library-load-error" role="alert">
+          <p>サーバーのライブラリを読み込めませんでした。</p>
+          <button type="button" className="btn-ghost" onClick={sync.retry}>
+            再試行
+          </button>
+        </div>
+      ) : null}
+      <div hidden={sync.status !== "ready"}>
       <Topbar page={page} />
 
       <BrowsePage

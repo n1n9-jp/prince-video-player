@@ -7,20 +7,36 @@ export type PushResult =
   | { ok: true }
   | { ok: false; kept: AppState | null; reason: string };
 
+// "empty" is the server's 404 (nothing stored yet); "error" is anything else that
+// did not yield a library, so callers never mistake a failure for an empty library.
+export type PullResult =
+  | { kind: "ok"; state: AppState }
+  | { kind: "empty" }
+  | { kind: "error"; reason: string };
+
 function parseBody(raw: unknown): AppState | null {
   if (!raw || typeof raw !== "object") return null;
   const record = raw as Record<string, unknown>;
   return parseState(record.kept ?? record);
 }
 
-export async function pullLibrary(): Promise<AppState | null> {
+export async function pullLibrary(): Promise<PullResult> {
+  let res: Response;
   try {
-    const res = await fetch(LIBRARY_API, { headers: { accept: "application/json" } });
-    if (!res.ok) return null;
-    return parseState(await res.json());
+    res = await fetch(LIBRARY_API, { headers: { accept: "application/json" } });
   } catch {
-    return null;
+    return { kind: "error", reason: "network" };
   }
+  if (res.status === 404) return { kind: "empty" };
+  if (!res.ok) return { kind: "error", reason: `load failed (${res.status})` };
+  let body: unknown;
+  try {
+    body = await res.json();
+  } catch {
+    return { kind: "error", reason: "unreadable body" };
+  }
+  const state = parseState(body);
+  return state ? { kind: "ok", state } : { kind: "error", reason: "unreadable body" };
 }
 
 export async function pushLibrary(state: AppState, options?: { force?: boolean }): Promise<PushResult> {
@@ -47,9 +63,4 @@ export async function pushLibrary(state: AppState, options?: { force?: boolean }
   } catch {
     return { ok: false, kept: null, reason: "network" };
   }
-}
-
-// The server copy is the only source of truth; null means it has nothing usable.
-export async function loadCanonicalLibrary(): Promise<{ state: AppState | null }> {
-  return { state: await pullLibrary() };
 }
