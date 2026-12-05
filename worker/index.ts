@@ -42,6 +42,17 @@ function json(request: Request, data: unknown, status = 200): Response {
   });
 }
 
+// Key order inside videos/watchCounts/videoTags follows the sender, so compare with sorted keys.
+function canonical(value: unknown): string {
+  return JSON.stringify(value, (_key, v: unknown) => {
+    if (!v || typeof v !== "object" || Array.isArray(v)) return v;
+    const record = v as Record<string, unknown>;
+    const sorted: Record<string, unknown> = {};
+    for (const k of Object.keys(record).sort()) sorted[k] = record[k];
+    return sorted;
+  });
+}
+
 async function readLibrary(env: Env): Promise<AppState | null> {
   const raw = await env.LIBRARY.get(KEY, "json");
   return parseState(raw);
@@ -53,7 +64,7 @@ export default {
     if (request.method === "OPTIONS") {
       return new Response(null, { status: 204, headers: corsHeaders(request) });
     }
-    if (url.pathname === "/api/youtube/status" || url.pathname.startsWith("/api/youtube/")) {
+    if (url.pathname.startsWith("/api/youtube/")) {
       return handleYoutube(request, env, url, corsHeaders);
     }
     if (url.pathname !== "/api/library") {
@@ -104,6 +115,8 @@ export default {
     if (existing && isDangerousReplace(existing, incoming) && !force) {
       return json(request, { error: "refusing to shrink library", kept: existing }, 409);
     }
+
+    if (existing && canonical(existing) === canonical(incoming)) return json(request, incoming);
 
     if (existing) await env.LIBRARY.put(PREV_KEY, JSON.stringify(existing));
     await env.LIBRARY.put(KEY, JSON.stringify(incoming));
