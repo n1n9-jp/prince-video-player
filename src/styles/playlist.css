@@ -5,6 +5,7 @@
   top: calc(var(--header) + 0.75rem);
   overflow: hidden;
   max-height: calc(100vh - var(--header) - 1.5rem);
+  max-height: calc(100dvh - var(--header) - 1.5rem);
   border: 1px solid color-mix(in oklch, var(--gold) 30%, var(--plum));
   border-radius: var(--radius);
   background: color-mix(in oklch, var(--raised) 55%, var(--plum-deep));
@@ -134,7 +135,6 @@
   border-radius: 8px;
   padding: 0 0.7rem;
   background: var(--bg);
-  outline: none;
 }
 
 .row-form input:focus {
@@ -164,7 +164,8 @@
   border: 0;
   background: transparent;
   color: var(--ink-soft);
-  padding: 0.15rem 0.1rem;
+  padding: 0.35rem 0.1rem;
+  margin-block: -0.2rem;
   font-size: 0.75rem;
 }
 
@@ -193,6 +194,7 @@ button:disabled {
   padding: 0 0 0.5rem;
   overflow: auto;
   max-height: calc(100vh - 18rem);
+  max-height: calc(100dvh - 18rem);
 }
 
 .queue li {
@@ -259,4 +261,14 @@ button:disabled {
   display: flex;
   gap: 0.55rem;
   padding: 0 0.35rem 0.15rem 8.5rem;
+}
+
+@media (pointer: coarse) {
+  .btn-text,
+  .chip {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 40px;
+  }
 }

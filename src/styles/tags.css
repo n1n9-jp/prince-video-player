@@ -48,6 +48,14 @@
   line-height: 1;
 }
 
+@media (pointer: coarse) {
+  .tag-x {
+    min-width: 40px;
+    min-height: 40px;
+    margin: -12px -8px;
+  }
+}
+
 .tag-add {
   display: inline-flex;
   gap: 0.25rem;

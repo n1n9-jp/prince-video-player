@@ -68,7 +68,6 @@
   border-radius: 40px 0 0 40px;
   padding: 0 1rem 0 1.1rem;
   background: var(--bg);
-  outline: none;
 }
 
 .yt-search input:focus {
@@ -108,4 +107,24 @@
 .mode.on {
   background: var(--plum);
   color: var(--gold);
+}
+
+/* overflow: hidden のトグル内で輪郭が切れないよう内側に描く */
+.mode:focus-visible {
+  outline-offset: -2px;
+}
+
+/* ナビのリンクのタップ領域（余白は負のマージンで相殺して並びを保つ） */
+.page-nav a {
+  display: inline-flex;
+  align-items: center;
+  padding-block: 0.25rem;
+  margin-block: -0.25rem;
+}
+
+@media (pointer: coarse) {
+  .mode,
+  .page-nav a {
+    min-height: 40px;
+  }
 }

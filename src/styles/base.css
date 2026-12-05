@@ -14,7 +14,7 @@
   --plum-deep: oklch(24% 0.09 318);
   --line: oklch(32% 0.06 318);
   --danger: oklch(72% 0.14 28);
-  --sans: "Roboto", "Segoe UI", sans-serif;
+  --sans: "Roboto", "Segoe UI", "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Noto Sans JP", "Yu Gothic UI", "Meiryo", system-ui, sans-serif;
   --radius: 12px;
   --header: 56px;
   --ease: cubic-bezier(0.05, 0.7, 0.1, 1);
@@ -53,6 +53,15 @@ input {
 
 button {
   cursor: pointer;
+}
+
+a:focus-visible,
+button:focus-visible,
+input:focus-visible,
+select:focus-visible,
+[tabindex]:focus-visible {
+  outline: 2px solid var(--gold);
+  outline-offset: 2px;
 }
 
 img {
