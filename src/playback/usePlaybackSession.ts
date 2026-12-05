@@ -12,6 +12,7 @@ import {
   playingSession,
   sameView,
   sessionView,
+  startPlaylistSession,
   startSession,
   type Session,
   type SessionStep,
@@ -107,9 +108,8 @@ export function usePlaybackSession({ stateRef, update, playerRef }: Options) {
 
   function playYearPlaylist(year: number, videoIds: string[]) {
     change({ yearQueue: { year, videoIds }, usingYearQueue: true });
-    const first = videoIds[0];
     goToPage("watch");
-    start(first);
+    run(startPlaylistSession(stateRef.current, sessionRef.current, videoIds[0] ?? null));
   }
 
   function playSavedPlaylist(id: string) {
@@ -119,7 +119,7 @@ export function usePlaybackSession({ stateRef, update, playerRef }: Options) {
     const first = list?.videoIds.find((videoId) => next.videos[videoId] && !next.unplayableIds.includes(videoId));
     if (!first) return;
     goToPage("watch");
-    start(first);
+    run(startPlaylistSession(next, sessionRef.current, first));
   }
 
   function playFromPlaylist(videoId: string) {

@@ -3,10 +3,12 @@ import {
   advanceSession,
   changeModeSession,
   initialSession,
+  playerErrorSession,
   playingSession,
   queueIds,
   sameView,
   sessionView,
+  startPlaylistSession,
   startSession,
   type Session,
 } from "../src/playback/session.ts";
@@ -192,8 +194,167 @@ function sorted(ids: string[]): string[] {
 
 // playingSession
 {
-  const r = playingSession(session({ autoplayBlocked: true, skipNotice: "n" }));
+  const r = playingSession(session({ autoplayBlocked: true, skipNotice: "n", errorStreak: 3 }));
   assert.equal(r.autoplayBlocked, false);
   assert.equal(r.skipNotice, null);
-  console.log("ok playingSession clears the autoplay and skip notices");
+  assert.equal(r.errorStreak, 0);
+  console.log("ok playingSession clears the notices and the error streak");
+}
+
+// startPlaylistSession
+{
+  // shuffle: starts at the head of a fresh shuffled order, not always at the first video
+  const heads = new Set<string>();
+  for (let i = 0; i < TRIALS * 4; i += 1) {
+    const r = startPlaylistSession(state({ playMode: "shuffle", currentVideoId: "c" }), session(), "a");
+    assert.equal(r.play, r.session.shuffleOrder[0]);
+    assert.equal(r.state.currentVideoId, r.play);
+    assert.deepEqual(sorted(r.session.shuffleOrder), sorted(IDS));
+    assert.equal(r.session.active, true);
+    heads.add(r.play as string);
+  }
+  assert.ok(heads.size > 1, "shuffle head should vary");
+  // other modes start at the first video
+  for (const mode of ["sequential", "leastPlayed"] as PlayMode[]) {
+    const r = startPlaylistSession(state({ playMode: mode, watchCounts: { a: 9 } }), session(), "a");
+    assert.equal(r.play, "a");
+  }
+  // year queue in shuffle
+  for (let i = 0; i < TRIALS; i += 1) {
+    const r = startPlaylistSession(state({ playMode: "shuffle" }), yearSession(), "x");
+    assert.deepEqual(sorted(r.session.shuffleOrder), ["a", "x", "y"]);
+    assert.equal(r.play, r.session.shuffleOrder[0]);
+  }
+  // an empty queue keeps the old fallback (first, then the current video)
+  const empty = startPlaylistSession(
+    state({ playMode: "shuffle", currentVideoId: "lone" }),
+    session({ yearQueue: { year: 1, videoIds: [] }, usingYearQueue: true }),
+    null,
+  );
+  assert.equal(empty.play, "lone");
+  console.log("ok startPlaylistSession starts a shuffle at the shuffled head and others at the first video");
+}
+
+// playerErrorSession
+{
+  const BLOCKED = "この動画は埋め込みできません。";
+  const DROPPED = "埋め込みできない動画をプレイリストから削除しました。";
+  const FAILED = "この動画を再生できませんでした。";
+  const NONE = "再生できる動画が見つかりませんでした。";
+
+  // 153 is ignored
+  const s0 = state({ currentVideoId: "b" });
+  const sess0 = session({ active: true });
+  const ignored = playerErrorSession(s0, sess0, 153);
+  assert.equal(ignored.state, s0);
+  assert.equal(ignored.session, sess0);
+  assert.equal(ignored.play, null);
+
+  // year queue, embed blocked: marks unplayable and moves to the video after the failed one
+  const y = playerErrorSession(state({ currentVideoId: "y" }), yearSession({ active: true }), 150);
+  assert.equal(y.play, "a");
+  assert.equal(y.state.currentVideoId, "a");
+  assert.deepEqual(y.state.unplayableIds, ["y"]);
+  assert.deepEqual(y.state.playlists, state().playlists);
+  assert.equal(y.session.skipNotice, BLOCKED);
+  assert.equal(y.session.active, true);
+  assert.equal(y.session.errorStreak, 0);
+
+  // saved playlist, embed blocked, sequential: dropped everywhere, next in order
+  const sv = playerErrorSession(state({ currentVideoId: "c" }), session({ active: true, errorStreak: 2 }), 101);
+  assert.equal(sv.play, "d");
+  assert.deepEqual(sv.state.playlists.map((p) => p.videoIds), [["a", "b", "d", "e"], ["x"]]);
+  assert.deepEqual(sv.state.unplayableIds, ["c"]);
+  assert.equal(sv.session.skipNotice, DROPPED);
+  assert.equal(sv.session.errorStreak, 0);
+
+  // saved playlist, embed blocked, shuffle: follows the shuffle order
+  const order = ["d", "c", "a", "e", "b"];
+  const sh = playerErrorSession(
+    state({ currentVideoId: "c", playMode: "shuffle" }),
+    session({ active: true, shuffleOrder: order }),
+    101,
+  );
+  assert.equal(sh.play, "a");
+  assert.deepEqual(sh.session.shuffleOrder, ["d", "a", "e", "b"]);
+
+  // saved playlist, embed blocked, leastPlayed: least played among the rest
+  const lp = playerErrorSession(
+    state({ currentVideoId: "a", playMode: "leastPlayed", watchCounts: { a: 0, b: 2, c: 2, d: 1, e: 2 } }),
+    session({ active: true }),
+    150,
+  );
+  assert.equal(lp.play, "d");
+
+  // the last video of a year queue: marked unplayable, then stop
+  const lastYear = playerErrorSession(
+    state({ currentVideoId: "x" }),
+    session({ yearQueue: { year: 1, videoIds: ["x"] }, usingYearQueue: true, active: true }),
+    101,
+  );
+  assert.equal(lastYear.play, null);
+  assert.deepEqual(lastYear.state.unplayableIds, ["x"]);
+  assert.equal(lastYear.session.active, false);
+  assert.equal(lastYear.session.skipNotice, BLOCKED);
+
+  // the last video of a saved playlist: dropped from every playlist, then stop
+  const lastSaved = playerErrorSession(
+    state({ currentVideoId: "x", activePlaylistId: "p2", unplayableIds: ["c"] }),
+    session({ active: true }),
+    101,
+  );
+  assert.equal(lastSaved.play, null);
+  assert.deepEqual(lastSaved.state.playlists.map((p) => p.videoIds), [IDS, ["c"]]);
+  assert.deepEqual(lastSaved.state.unplayableIds, ["c", "x"]);
+  assert.equal(lastSaved.session.active, false);
+  assert.equal(lastSaved.session.skipNotice, DROPPED);
+
+  // other errors: move on and count the streak, keeping the library
+  const other = playerErrorSession(state({ currentVideoId: "b" }), session({ active: true, skipNotice: "old" }), 5);
+  assert.equal(other.play, "c");
+  assert.equal(other.session.errorStreak, 1);
+  assert.equal(other.session.skipNotice, "old");
+  assert.deepEqual(other.state.unplayableIds, []);
+  // ...and stop with a reason once every video has failed
+  const allFailed = playerErrorSession(state({ currentVideoId: "b" }), session({ active: true, errorStreak: 4 }), 5);
+  assert.equal(allFailed.play, null);
+  assert.equal(allFailed.session.active, false);
+  assert.equal(allFailed.session.skipNotice, NONE);
+
+  // one-shot: stop with a reason, clear one-shot, keep the library
+  for (const [code, notice] of [[101, BLOCKED], [2, FAILED]] as const) {
+    const once = playerErrorSession(state({ currentVideoId: "lone" }), session({ active: true, oneShot: true }), code);
+    assert.equal(once.play, null);
+    assert.equal(once.session.active, false);
+    assert.equal(once.session.oneShot, false);
+    assert.equal(once.session.skipNotice, notice);
+    assert.deepEqual(once.state.unplayableIds, []);
+  }
+  // outside the queue
+  const out = playerErrorSession(state({ currentVideoId: "lone" }), session({ active: true }), 2);
+  assert.equal(out.session.active, false);
+  assert.equal(out.session.skipNotice, FAILED);
+  console.log("ok playerErrorSession applies resolvePlaybackError actions to the library and session");
+}
+
+// error streak: reset when a video starts playing
+{
+  let s = state({ currentVideoId: "a" });
+  let sess = session({ active: true });
+  for (let i = 0; i < 3; i += 1) {
+    const r = playerErrorSession(s, sess, 5);
+    s = r.state;
+    sess = r.session;
+  }
+  assert.equal(sess.errorStreak, 3);
+  sess = playingSession(sess);
+  // four more failures are allowed again before giving up on five videos
+  for (let i = 0; i < 4; i += 1) {
+    const r = playerErrorSession(s, sess, 5);
+    assert.ok(r.play !== null);
+    s = r.state;
+    sess = r.session;
+  }
+  assert.equal(playerErrorSession(s, sess, 5).session.active, false);
+  console.log("ok the error streak resets when playback starts");
 }

@@ -1,6 +1,7 @@
 import { incrementWatch } from "../library/ops";
 import { activePlaylist, dropFromPlaylists, type AppState, type PlayMode } from "../storage/types";
 import { nextVideo, previousVideo, shuffledCopy, shuffleFrom, startVideo } from "./nextVideo";
+import { resolvePlaybackError } from "./playbackError";
 
 // 再生セッションの判断を、React に依存しない純粋関数としてまとめる。
 // 各関数は「ライブラリの state」と「セッション」を受け取り、次の state・セッション・
@@ -41,7 +42,7 @@ export type SessionStep = {
   play: string | null;
 };
 
-export type AdvanceKind = "next" | "prev" | "ended" | "error";
+export type AdvanceKind = "next" | "prev" | "ended";
 
 export function initialSession(): Session {
   return {
@@ -74,10 +75,6 @@ export function sameView(a: SessionView, b: SessionView): boolean {
     a.yearQueue === b.yearQueue &&
     a.usingYearQueue === b.usingYearQueue
   );
-}
-
-function isEmbedBlocked(code: number): boolean {
-  return code === 101 || code === 150;
 }
 
 function withCurrentVideo(s: AppState, videoId: string | null): AppState {
@@ -130,21 +127,26 @@ export function startSession(
   };
 }
 
-/** 次へ・前へ・最後まで見た・エラーで、次の動画へ進む。 */
+/**
+ * プレイリスト全体を再生する。シャッフルではシャッフルした並びの先頭から、
+ * それ以外では first（プレイリストの1本目）から始める。
+ */
+export function startPlaylistSession(s: AppState, session: Session, first: string | null): SessionStep {
+  const fromShuffleHead = s.playMode === "shuffle" && queueIds(s, session).length > 0;
+  return startSession(s, session, fromShuffleHead ? null : (first ?? s.currentVideoId));
+}
+
+/** 次へ・前へ・最後まで見たときに、次の動画へ進む。 */
 export function advanceSession(s: AppState, session: Session, kind: AdvanceKind): SessionStep {
   let sess = kind === "next" || kind === "prev" ? patch(session, { oneShot: false }) : session;
-  if (sess.oneShot && (kind === "ended" || kind === "error")) {
+  if (sess.oneShot && kind === "ended") {
     const id = s.currentVideoId;
-    const state = kind === "ended" && id ? incrementWatch(s, id) : s;
+    const state = id ? incrementWatch(s, id) : s;
     return { state, session: patch(sess, { oneShot: false, active: false }), play: null };
   }
   const ids = queueIds(s, sess);
   if (ids.length === 0) return { state: s, session: patch(sess, { active: false }), play: null };
   if (kind === "ended") sess = patch(sess, { errorStreak: 0 });
-  if (kind === "error") {
-    sess = patch(sess, { errorStreak: sess.errorStreak + 1 });
-    if (sess.errorStreak >= ids.length) return { state: s, session: patch(sess, { active: false }), play: null };
-  }
   const watchedId = kind === "ended" ? s.currentVideoId : null;
   const counted = watchedId ? incrementWatch(s, watchedId) : s;
   if (kind === "ended" && !s.autoplayNext) {
@@ -157,41 +159,46 @@ export function advanceSession(s: AppState, session: Session, kind: AdvanceKind)
   return { state: withCurrentVideo(counted, result.videoId), session: sess, play: result.videoId };
 }
 
-/** プレーヤーのエラーへの対応。 */
+/** プレーヤーのエラーへの対応。判断は resolvePlaybackError に任せ、その Action を state とセッションへ反映する。 */
 export function playerErrorSession(s: AppState, session: Session, code: number): SessionStep {
-  if (code === 153) return { state: s, session, play: null };
-  const blocked = isEmbedBlocked(code);
-  if (session.oneShot) {
-    const sess = patch(session, { oneShot: false, active: false });
-    return { state: s, session: blocked ? patch(sess, { skipNotice: "この動画は埋め込みできません。" }) : sess, play: null };
+  const year = session.usingYearQueue && session.yearQueue !== null;
+  const action = resolvePlaybackError({
+    code,
+    currentVideoId: s.currentVideoId,
+    queueIds: queueIds(s, session),
+    queueSource: year ? "year" : "saved",
+    oneShot: session.oneShot,
+    mode: s.playMode,
+    watchCounts: s.watchCounts,
+    shuffleOrder: session.shuffleOrder,
+    errorStreak: session.errorStreak,
+  });
+  if (action.type === "ignore") return { state: s, session, play: null };
+
+  let state = s;
+  const marked = action.markUnplayable;
+  if (marked !== null && !state.unplayableIds.includes(marked)) {
+    state = { ...state, unplayableIds: [...state.unplayableIds, marked] };
   }
-  const id = s.currentVideoId;
-  const ids = queueIds(s, session);
-  if (!id || !ids.includes(id)) {
-    const sess = patch(session, { active: false });
-    return { state: s, session: blocked ? patch(sess, { skipNotice: "この動画は埋め込みできません。" }) : sess, play: null };
-  }
-  if (blocked && session.usingYearQueue) {
-    const marked = s.unplayableIds.includes(id) ? s : { ...s, unplayableIds: [...s.unplayableIds, id] };
-    return advanceSession(marked, patch(session, { skipNotice: "この動画は埋め込みできません。", errorStreak: 0 }), "error");
-  }
-  if (blocked) {
-    const index = activePlaylist(s)?.videoIds.indexOf(id) ?? -1;
-    const dropped = dropFromPlaylists(s, id);
-    const remaining = activePlaylist(dropped)?.videoIds ?? [];
-    const nextId = index >= 0 ? (remaining[index] ?? remaining[0] ?? null) : (remaining[0] ?? null);
-    const sess = patch(session, {
-      shuffleOrder: session.shuffleOrder.filter((videoId) => videoId !== id),
-      skipNotice: "埋め込みできない動画をプレイリストから削除しました。",
-      errorStreak: 0,
-    });
+  if (action.dropFromPlaylists !== null) state = dropFromPlaylists(state, action.dropFromPlaylists);
+  const notice = action.notice ?? session.skipNotice;
+
+  if (action.type === "stop") {
     return {
-      state: { ...dropped, currentVideoId: nextId },
-      session: nextId ? sess : patch(sess, { active: false }),
-      play: nextId,
+      state,
+      session: patch(session, { oneShot: false, active: false, skipNotice: notice, errorStreak: action.errorStreak }),
+      play: null,
     };
   }
-  return advanceSession(s, session, "error");
+  return {
+    state: withCurrentVideo(state, action.nextId),
+    session: patch(session, {
+      shuffleOrder: action.shuffleOrder,
+      skipNotice: notice,
+      errorStreak: action.errorStreak,
+    }),
+    play: action.nextId,
+  };
 }
 
 /** 再生モードを切り替える。 */
@@ -202,7 +209,7 @@ export function changeModeSession(s: AppState, session: Session, mode: PlayMode)
   return { state: s.playMode === mode ? s : { ...s, playMode: mode }, session: sess, play: null };
 }
 
-/** 動画の再生が始まったとき。 */
+/** 動画の再生が始まったとき。連続エラーの回数もここで 0 に戻す。 */
 export function playingSession(session: Session): Session {
-  return patch(session, { autoplayBlocked: false, skipNotice: null });
+  return patch(session, { autoplayBlocked: false, skipNotice: null, errorStreak: 0 });
 }

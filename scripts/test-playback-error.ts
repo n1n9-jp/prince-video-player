@@ -62,8 +62,9 @@ function advance(action: PlaybackErrorAction) {
 
 // 2. one-shot or current video outside the queue stops
 {
-  const stopBlocked = { type: "stop", notice: BLOCKED_NOTICE, errorStreak: 0 };
-  const stopFailed = { type: "stop", notice: FAILED_NOTICE, errorStreak: 0 };
+  const keep = { markUnplayable: null, dropFromPlaylists: null };
+  const stopBlocked = { type: "stop", notice: BLOCKED_NOTICE, errorStreak: 0, ...keep };
+  const stopFailed = { type: "stop", notice: FAILED_NOTICE, errorStreak: 0, ...keep };
   for (const mode of MODES) {
     for (const source of SOURCES) {
       for (const code of [101, 150]) {
@@ -85,19 +86,28 @@ function advance(action: PlaybackErrorAction) {
   console.log("ok one-shot and out-of-queue errors stop with the right notice");
 }
 
-// 3a. embed blocked, nothing left -> stop
+// 3a. embed blocked, nothing left -> remove the video, then stop
 {
   for (const mode of MODES) {
-    for (const source of SOURCES) {
-      for (const code of [101, 150]) {
-        const r = resolvePlaybackError(
-          input({ code, mode, queueSource: source, queueIds: ["only"], currentVideoId: "only", shuffleOrder: ["only"] }),
-        );
-        assert.deepEqual(r, { type: "stop", notice: BLOCKED_NOTICE, errorStreak: 0 });
-      }
+    for (const code of [101, 150]) {
+      const only = { code, mode, queueIds: ["only"], currentVideoId: "only", shuffleOrder: ["only"], errorStreak: 2 };
+      assert.deepEqual(resolvePlaybackError(input({ ...only, queueSource: "year" })), {
+        type: "stop",
+        notice: BLOCKED_NOTICE,
+        errorStreak: 0,
+        markUnplayable: "only",
+        dropFromPlaylists: null,
+      });
+      assert.deepEqual(resolvePlaybackError(input({ ...only, queueSource: "saved" })), {
+        type: "stop",
+        notice: DROPPED_NOTICE,
+        errorStreak: 0,
+        markUnplayable: "only",
+        dropFromPlaylists: "only",
+      });
     }
   }
-  console.log("ok embed-blocked single-video queue stops");
+  console.log("ok embed-blocked single-video queue marks or drops the video, then stops");
 }
 
 // 3b. embed blocked, sequential
@@ -257,14 +267,14 @@ function advance(action: PlaybackErrorAction) {
 
   // streak limit: errorStreak + 1 >= queue length stops
   for (const mode of MODES) {
-    assert.deepEqual(resolvePlaybackError(input({ code: 2, mode, errorStreak: 4 })), { type: "stop", notice: NONE_NOTICE, errorStreak: 0 });
+    assert.deepEqual(resolvePlaybackError(input({ code: 2, mode, errorStreak: 4 })), { type: "stop", notice: NONE_NOTICE, errorStreak: 0, markUnplayable: null, dropFromPlaylists: null });
     assert.equal(resolvePlaybackError(input({ code: 2, mode, errorStreak: 3, shuffleOrder: IDS })).type, "advance");
     assert.equal(resolvePlaybackError(input({ code: 2, mode, errorStreak: 9 })).type, "stop");
   }
   // single-video queue stops on the first transient error
   for (const mode of MODES) {
     const r = resolvePlaybackError(input({ code: 100, mode, queueIds: ["only"], currentVideoId: "only" }));
-    assert.deepEqual(r, { type: "stop", notice: NONE_NOTICE, errorStreak: 0 });
+    assert.deepEqual(r, { type: "stop", notice: NONE_NOTICE, errorStreak: 0, markUnplayable: null, dropFromPlaylists: null });
   }
   // two-video queue: one failure advances, the second stops
   const two = { code: 2, queueIds: ["a", "b"] };

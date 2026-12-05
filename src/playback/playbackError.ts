@@ -15,20 +15,19 @@ export type PlaybackErrorInput = {
   errorStreak: number;
 };
 
+type Removal = {
+  /** unplayableIds へ加える動画ID。 */
+  markUnplayable: string | null;
+  /** 全プレイリストから外す動画ID。 */
+  dropFromPlaylists: string | null;
+};
+
 export type PlaybackErrorAction =
   | { type: "ignore" }
-  | { type: "stop"; notice: string | null; errorStreak: number }
-  | {
-      type: "advance";
-      nextId: string;
-      shuffleOrder: string[];
-      notice: string | null;
-      /** unplayableIds へ加える動画ID。 */
-      markUnplayable: string | null;
-      /** 全プレイリストから外す動画ID。 */
-      dropFromPlaylists: string | null;
-      errorStreak: number;
-    };
+  | ({ type: "stop"; notice: string | null; errorStreak: number } & Removal)
+  | ({ type: "advance"; nextId: string; shuffleOrder: string[]; notice: string | null; errorStreak: number } & Removal);
+
+const KEEP: Removal = { markUnplayable: null, dropFromPlaylists: null };
 
 const NOTICE_EMBED_BLOCKED = "この動画は埋め込みできません。";
 const NOTICE_FAILED = "この動画を再生できませんでした。";
@@ -72,29 +71,31 @@ export function resolvePlaybackError(input: PlaybackErrorInput): PlaybackErrorAc
   const blocked = isEmbedBlocked(code);
 
   if (input.oneShot || currentVideoId === null || !queueIds.includes(currentVideoId)) {
-    return { type: "stop", notice: blocked ? NOTICE_EMBED_BLOCKED : NOTICE_FAILED, errorStreak: 0 };
+    return { type: "stop", notice: blocked ? NOTICE_EMBED_BLOCKED : NOTICE_FAILED, errorStreak: 0, ...KEEP };
   }
 
   if (blocked) {
+    // 年のキューでは unplayableIds へ加え、保存したプレイリストでは全プレイリストからも外す。
+    const saved = input.queueSource === "saved";
+    const removal: Removal = { markUnplayable: currentVideoId, dropFromPlaylists: saved ? currentVideoId : null };
+    const notice = saved ? NOTICE_DROPPED : NOTICE_EMBED_BLOCKED;
     const remaining = queueIds.filter((id) => id !== currentVideoId);
     const first = remaining[0];
-    if (first === undefined) return { type: "stop", notice: NOTICE_EMBED_BLOCKED, errorStreak: 0 };
+    if (first === undefined) return { type: "stop", notice, errorStreak: 0, ...removal };
     const picked = pickAfterRemoval(input, currentVideoId, remaining);
     const nextId = picked.videoId !== null && remaining.includes(picked.videoId) ? picked.videoId : first;
-    const saved = input.queueSource === "saved";
     return {
       type: "advance",
       nextId,
       shuffleOrder: input.mode === "shuffle" ? picked.shuffleOrder : input.shuffleOrder,
-      notice: saved ? NOTICE_DROPPED : NOTICE_EMBED_BLOCKED,
-      markUnplayable: currentVideoId,
-      dropFromPlaylists: saved ? currentVideoId : null,
+      notice,
       errorStreak: 0,
+      ...removal,
     };
   }
 
   if (input.errorStreak + 1 >= queueIds.length) {
-    return { type: "stop", notice: NOTICE_NONE_PLAYABLE, errorStreak: 0 };
+    return { type: "stop", notice: NOTICE_NONE_PLAYABLE, errorStreak: 0, ...KEEP };
   }
   const picked = nextVideo({
     mode: input.mode,
@@ -103,14 +104,13 @@ export function resolvePlaybackError(input: PlaybackErrorInput): PlaybackErrorAc
     watchCounts: input.watchCounts,
     shuffleOrder: input.shuffleOrder,
   });
-  if (picked.videoId === null) return { type: "stop", notice: NOTICE_NONE_PLAYABLE, errorStreak: 0 };
+  if (picked.videoId === null) return { type: "stop", notice: NOTICE_NONE_PLAYABLE, errorStreak: 0, ...KEEP };
   return {
     type: "advance",
     nextId: picked.videoId,
     shuffleOrder: picked.shuffleOrder,
     notice: null,
-    markUnplayable: null,
-    dropFromPlaylists: null,
     errorStreak: input.errorStreak + 1,
+    ...KEEP,
   };
 }
