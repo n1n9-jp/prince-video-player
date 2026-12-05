@@ -11,6 +11,8 @@ type Props = {
   videos: Record<string, Video>;
   watchCounts: Record<string, number>;
   currentVideoId: string | null;
+  /** 前へ・次へで進める先があるか。 */
+  canStep: boolean;
   autoplayNext: boolean;
   playMode: PlayMode;
   onSelectPlaylist: (id: string) => void;
@@ -28,6 +30,7 @@ export function WatchPlaylistPanel({
   videos,
   watchCounts,
   currentVideoId,
+  canStep,
   autoplayNext,
   playMode,
   onSelectPlaylist,
@@ -64,10 +67,10 @@ export function WatchPlaylistPanel({
             連続再生
           </button>
           <div className="playlist-skip">
-            <button type="button" className="btn-ghost" onClick={onPrev} disabled={!currentVideoId}>
+            <button type="button" className="btn-ghost" onClick={onPrev} disabled={!canStep}>
               前へ
             </button>
-            <button type="button" className="btn-ghost" onClick={onNext} disabled={!currentVideoId}>
+            <button type="button" className="btn-ghost" onClick={onNext} disabled={!canStep}>
               次へ
             </button>
           </div>
