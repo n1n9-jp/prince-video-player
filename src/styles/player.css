@@ -232,3 +232,25 @@
   margin: 0.7rem 0 0;
   color: var(--gold);
 }
+
+/* 操作バーの題名: 再生中のキューの名前（あれば）を、題名の上に小さく出す。 */
+.mini-title {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-self: stretch;
+  line-height: 1.2;
+}
+
+.mini-source,
+.mini-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mini-source {
+  color: var(--gold);
+  font-size: 0.66rem;
+  font-weight: 500;
+}

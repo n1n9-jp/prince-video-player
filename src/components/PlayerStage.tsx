@@ -24,6 +24,8 @@ export type PlayerDisplay = "full" | "mini" | "idle";
 type Props = {
   display: PlayerDisplay;
   video: Video | null;
+  /** ミニ表示の操作バーに出す、再生中のキューの名前。 */
+  sourceLabel?: string | null;
   tagging?: VideoTagging;
   sessionActive: boolean;
   autoplayBlocked: boolean;
@@ -44,6 +46,7 @@ export const PlayerStage = forwardRef<PlayerHandle, Props>(function PlayerStage(
   {
     display,
     video,
+    sourceLabel = null,
     tagging,
     sessionActive,
     autoplayBlocked,
@@ -259,6 +262,7 @@ export const PlayerStage = forwardRef<PlayerHandle, Props>(function PlayerStage(
       {display === "mini" ? (
         <MiniPlayerBar
           video={video}
+          sourceLabel={sourceLabel}
           autoplayBlocked={autoplayBlocked}
           onOpenWatch={onOpenWatch}
           onResume={handleStart}

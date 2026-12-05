@@ -6,6 +6,8 @@ import type { AppState, PlayMode, Playlist, Video } from "../storage/types";
 
 export type PlayerView = {
   video: Video | null;
+  /** 再生中のキューの名前（ミニ表示の操作バー用）。1本だけの再生では null。 */
+  sourceLabel?: string | null;
   sessionActive: boolean;
   autoplayBlocked: boolean;
   skipNotice: string | null;
@@ -59,6 +61,7 @@ export function WatchPage({
         ref={playerRef}
         display={display}
         video={player.video}
+        sourceLabel={player.sourceLabel ?? null}
         tagging={library.currentVideoId ? library.videoTags[library.currentVideoId] : undefined}
         sessionActive={player.sessionActive}
         autoplayBlocked={player.autoplayBlocked}

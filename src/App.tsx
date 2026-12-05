@@ -5,7 +5,7 @@ import { BrowsePage } from "./pages/BrowsePage";
 import { LibraryPage } from "./pages/LibraryPage";
 import { WatchPage } from "./pages/WatchPage";
 import { goToPage, pageFromHash, type Page } from "./page";
-import { displaySource, queueIds, watchTabs } from "./playback/session";
+import { displaySource, queueIds, sourceName, watchTabs } from "./playback/session";
 import { usePlaybackSession } from "./playback/usePlaybackSession";
 import * as ops from "./library/ops";
 import { useLibrarySync } from "./storage/useLibrarySync";
@@ -172,6 +172,7 @@ export function App() {
     [state.playlists, state.activePlaylistId, source, browseYear, sessionActive],
   );
   const playingPlaylistId = source?.kind === "playlist" ? watch.playingId : null;
+  const sourceLabel = sessionActive && !playback.view.oneShot ? sourceName(state, source) : null;
 
   return (
     <div className="app">
@@ -214,6 +215,7 @@ export function App() {
         playerRef={playerRef}
         player={{
           video: currentVideo,
+          sourceLabel,
           sessionActive: playback.view.sessionActive,
           autoplayBlocked: playback.view.autoplayBlocked,
           skipNotice: playback.view.skipNotice,
