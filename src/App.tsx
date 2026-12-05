@@ -1,10 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { AddPanel } from "./components/AddPanel";
-import { LibraryPanel } from "./components/LibraryPanel";
-import { PlayerStage, type PlayerHandle } from "./components/PlayerStage";
-import { PlaylistPanel } from "./components/PlaylistPanel";
+import type { PlayerHandle } from "./components/PlayerStage";
 import { Topbar } from "./components/Topbar";
-import { YearExplore } from "./components/YearExplore";
+import { BrowsePage } from "./pages/BrowsePage";
+import { LibraryPage } from "./pages/LibraryPage";
+import { WatchPage } from "./pages/WatchPage";
 import { parseYearPlaylistId, yearPlaylistId } from "./catalog/yearIndex";
 import { goToPage, pageFromHash, type Page } from "./page";
 import { nextVideo, previousVideo, shuffledCopy, startVideo } from "./playback/nextVideo";
@@ -347,10 +346,18 @@ export function App() {
 
   const libraryVideos = useMemo(() => Object.values(state.videos), [state.videos]);
   const playlistIds = useMemo(() => new Set(playlist?.videoIds ?? []), [playlist]);
-  const yearPlaylist: Playlist | null = yearQueue
-    ? { id: yearPlaylistId(yearQueue.year), name: `${yearQueue.year}年`, videoIds: yearQueue.videoIds }
-    : null;
-  const watchPlaylists = yearPlaylist ? [yearPlaylist, ...state.playlists] : state.playlists;
+  const libraryIds = useMemo(() => new Set(Object.keys(state.videos)), [state.videos]);
+  const yearPlaylist = useMemo<Playlist | null>(
+    () =>
+      yearQueue
+        ? { id: yearPlaylistId(yearQueue.year), name: `${yearQueue.year}年`, videoIds: yearQueue.videoIds }
+        : null,
+    [yearQueue],
+  );
+  const watchPlaylists = useMemo(
+    () => (yearPlaylist ? [yearPlaylist, ...state.playlists] : state.playlists),
+    [yearPlaylist, state.playlists],
+  );
   const watchActiveId = usingYearQueue && yearPlaylist ? yearPlaylist.id : state.activePlaylistId;
 
   const handleYearQueue = useCallback((queue: { year: number; videoIds: string[] } | null) => {
@@ -397,6 +404,51 @@ export function App() {
     update((s) => (s.activePlaylistId === id ? s : { ...s, activePlaylistId: id }));
   }
 
+  function handlePlayerError(code: number) {
+    if (code === 153) return;
+    if (oneShotRef.current) {
+      oneShotRef.current = false;
+      if (isEmbedBlocked(code)) setSkipNotice("この動画は埋め込みできません。");
+      setSessionActive(false);
+      return;
+    }
+    const s = stateRef.current;
+    const id = s.currentVideoId;
+    const ids = playbackInput(s).videoIds;
+    const inList = Boolean(id && ids.includes(id));
+    if (!inList) {
+      if (isEmbedBlocked(code)) {
+        setSkipNotice("この動画は埋め込みできません。");
+      }
+      setSessionActive(false);
+      return;
+    }
+    if (isEmbedBlocked(code) && id && usingYearQueueRef.current) {
+      update((cur) =>
+        cur.unplayableIds.includes(id) ? cur : { ...cur, unplayableIds: [...cur.unplayableIds, id] },
+      );
+      setSkipNotice("この動画は埋め込みできません。");
+      errorStreakRef.current = 0;
+      advance("error");
+      return;
+    }
+    if (isEmbedBlocked(code) && id) {
+      const current = activePlaylist(s);
+      const index = current?.videoIds.indexOf(id) ?? -1;
+      const dropped = dropFromPlaylists(s, id);
+      const remaining = activePlaylist(dropped)?.videoIds ?? [];
+      const nextId = index >= 0 ? (remaining[index] ?? remaining[0] ?? null) : (remaining[0] ?? null);
+      update(() => ({ ...dropped, currentVideoId: nextId }));
+      patchShuffle(shuffleRef.current.filter((videoId) => videoId !== id));
+      setSkipNotice("埋め込みできない動画をプレイリストから削除しました。");
+      errorStreakRef.current = 0;
+      if (nextId) playerRef.current?.loadAndPlay(nextId);
+      else setSessionActive(false);
+      return;
+    }
+    advance("error");
+  }
+
   return (
     <div className="app">
       {!ready ? (
@@ -407,153 +459,75 @@ export function App() {
       <div hidden={!ready}>
       <Topbar page={page} />
 
-      <div className="browse-page" hidden={page !== "browse"}>
-        <YearExplore
-          videos={state.videos}
-          videoTags={state.videoTags}
-          unplayableIds={state.unplayableIds}
-          watchCounts={state.watchCounts}
-          savedPlaylists={state.playlists}
-          activePlaylistId={watchActiveId}
-          onPlay={playFromYearCard}
-          onOpenYearPlaylist={playYearPlaylist}
-          onOpenSavedPlaylist={playSavedPlaylist}
-          onYearQueue={handleYearQueue}
-          onSelectYear={preferYearQueue}
-        />
-      </div>
+      <BrowsePage
+        active={page === "browse"}
+        library={state}
+        activePlaylistId={watchActiveId}
+        actions={{
+          onPlay: playFromYearCard,
+          onOpenYearPlaylist: playYearPlaylist,
+          onOpenSavedPlaylist: playSavedPlaylist,
+          onYearQueue: handleYearQueue,
+          onSelectYear: preferYearQueue,
+        }}
+      />
 
-      <div className="watch-page" hidden={page !== "watch"}>
-        {page === "watch" ? (
-        <PlayerStage
-          ref={playerRef}
-          video={currentVideo}
-          tagging={state.currentVideoId ? state.videoTags[state.currentVideoId] : undefined}
-          sessionActive={sessionActive}
-          autoplayBlocked={autoplayBlocked}
-          skipNotice={skipNotice}
-          emptyHint="一覧で動画を選ぶと、ここで再生できます。"
-          onStart={() => start()}
-          onEnded={() => advance("ended")}
-          onError={(code) => {
-            if (code === 153) return;
-            if (oneShotRef.current) {
-              oneShotRef.current = false;
-              if (isEmbedBlocked(code)) setSkipNotice("この動画は埋め込みできません。");
-              setSessionActive(false);
-              return;
-            }
-            const s = stateRef.current;
-            const id = s.currentVideoId;
-            const ids = playbackInput(s).videoIds;
-            const inList = Boolean(id && ids.includes(id));
-            if (!inList) {
-              if (isEmbedBlocked(code)) {
-                setSkipNotice("この動画は埋め込みできません。");
-              }
-              setSessionActive(false);
-              return;
-            }
-            if (isEmbedBlocked(code) && id && usingYearQueueRef.current) {
-              update((cur) =>
-                cur.unplayableIds.includes(id) ? cur : { ...cur, unplayableIds: [...cur.unplayableIds, id] },
-              );
-              setSkipNotice("この動画は埋め込みできません。");
-              errorStreakRef.current = 0;
-              advance("error");
-              return;
-            }
-            if (isEmbedBlocked(code) && id) {
-              const current = activePlaylist(s);
-              const index = current?.videoIds.indexOf(id) ?? -1;
-              const dropped = dropFromPlaylists(s, id);
-              const remaining = activePlaylist(dropped)?.videoIds ?? [];
-              const nextId = index >= 0 ? (remaining[index] ?? remaining[0] ?? null) : (remaining[0] ?? null);
-              update(() => ({ ...dropped, currentVideoId: nextId }));
-              patchShuffle(shuffleRef.current.filter((videoId) => videoId !== id));
-              setSkipNotice("埋め込みできない動画をプレイリストから削除しました。");
-              errorStreakRef.current = 0;
-              if (nextId) playerRef.current?.loadAndPlay(nextId);
-              else setSessionActive(false);
-              return;
-            }
-            advance("error");
-          }}
-          onPlaying={() => {
+      <WatchPage
+        active={page === "watch"}
+        library={state}
+        playlists={watchPlaylists}
+        activePlaylistId={watchActiveId}
+        playerRef={playerRef}
+        player={{ video: currentVideo, sessionActive, autoplayBlocked, skipNotice }}
+        actions={{
+          onStart: () => start(),
+          onEnded: () => advance("ended"),
+          onError: handlePlayerError,
+          onPlaying: () => {
             setAutoplayBlocked(false);
             setSkipNotice(null);
-          }}
-          onAutoplayBlocked={() => setAutoplayBlocked(true)}
-        />
-        ) : null}
-        <PlaylistPanel
-          variant="watch"
-          playlists={watchPlaylists}
-          activePlaylistId={watchActiveId}
-          videos={state.videos}
-          watchCounts={state.watchCounts}
-          currentVideoId={state.currentVideoId}
-          autoplayNext={state.autoplayNext}
-          playMode={state.playMode}
-          onSelectPlaylist={selectWatchPlaylist}
-          onPlay={(id) => start(id)}
-          onPrev={() => advance("prev")}
-          onNext={() => advance("next")}
-          onAutoplayNextChange={(value) =>
-            update((s) => (s.autoplayNext === value ? s : { ...s, autoplayNext: value }))
-          }
-          onPlayModeChange={changeMode}
-        />
-      </div>
+          },
+          onAutoplayBlocked: () => setAutoplayBlocked(true),
+          onSelectPlaylist: selectWatchPlaylist,
+          onPlay: (id) => start(id),
+          onPrev: () => advance("prev"),
+          onNext: () => advance("next"),
+          onAutoplayNextChange: (value) =>
+            update((s) => (s.autoplayNext === value ? s : { ...s, autoplayNext: value })),
+          onPlayModeChange: changeMode,
+        }}
+      />
 
-      <div className="library-page" hidden={page !== "library"}>
-        <PlaylistPanel
-          variant="edit"
-          playlists={state.playlists}
-          activePlaylistId={state.activePlaylistId}
-          videos={state.videos}
-          watchCounts={state.watchCounts}
-          currentVideoId={state.currentVideoId}
-          onSelectPlaylist={(id) =>
-            update((s) => (s.activePlaylistId === id ? s : { ...s, activePlaylistId: id }))
-          }
-          onCreatePlaylist={createPlaylist}
-          onMovePlaylist={movePlaylist}
-          onRenamePlaylist={renamePlaylist}
-          onDeletePlaylist={deletePlaylist}
-          onMove={moveInPlaylist}
-          onRemove={removeFromPlaylist}
-          onPlay={(id) => {
+      <LibraryPage
+        active={page === "library"}
+        library={state}
+        derived={{ libraryIds, libraryVideos, playlistIds }}
+        search={{ results: searchResults, searched, error: searchError, busy: searchBusy }}
+        actions={{
+          onSelectPlaylist: (id) =>
+            update((s) => (s.activePlaylistId === id ? s : { ...s, activePlaylistId: id })),
+          onCreatePlaylist: createPlaylist,
+          onMovePlaylist: movePlaylist,
+          onRenamePlaylist: renamePlaylist,
+          onDeletePlaylist: deletePlaylist,
+          onMoveInPlaylist: moveInPlaylist,
+          onRemoveFromPlaylist: removeFromPlaylist,
+          onPlayFromPlaylist: (id) => {
             setYearMode(false);
             goToPage("watch");
             start(id);
-          }}
-        />
-        <AddPanel
-          libraryIds={new Set(Object.keys(state.videos))}
-          results={searchResults}
-          searched={searched}
-          searchError={searchError}
-          searchBusy={searchBusy}
-          onSearch={runSearch}
-          onAddByInput={addByInput}
-          onAddChannel={addChannel}
-          onAddToLibrary={addToLibrary}
-          onPlay={ingestAndPlay}
-        />
-        <LibraryPanel
-          videos={libraryVideos}
-          playlistIds={playlistIds}
-          unplayableIds={state.unplayableIds}
-          watchCounts={state.watchCounts}
-          videoTags={state.videoTags}
-          onPlay={ingestAndPlay}
-          onAddToPlaylist={addToPlaylist}
-          onRemoveFromLibrary={removeFromLibrary}
-          onAddSongTag={(videoId, songId) => update((s) => ops.addSongTag(s, videoId, songId))}
-          onRemoveSongTag={(videoId, songId) => update((s) => ops.removeSongTag(s, videoId, songId))}
-        />
-      </div>
+          },
+          onSearch: runSearch,
+          onAddByInput: addByInput,
+          onAddChannel: addChannel,
+          onAddToLibrary: addToLibrary,
+          onPlay: ingestAndPlay,
+          onAddToPlaylist: addToPlaylist,
+          onRemoveFromLibrary: removeFromLibrary,
+          onAddSongTag: (videoId, songId) => update((s) => ops.addSongTag(s, videoId, songId)),
+          onRemoveSongTag: (videoId, songId) => update((s) => ops.removeSongTag(s, videoId, songId)),
+        }}
+      />
       </div>
     </div>
   );
