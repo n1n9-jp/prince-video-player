@@ -136,7 +136,6 @@
 
 .browse-search input:focus-visible {
   border-color: var(--gold-dim);
-  outline: none;
 }
 
 .browse-search input::-webkit-search-cancel-button {
