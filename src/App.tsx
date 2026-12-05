@@ -7,14 +7,22 @@ import { Topbar } from "./components/Topbar";
 import { YearExplore } from "./components/YearExplore";
 import { parseYearPlaylistId, yearPlaylistId } from "./catalog/yearIndex";
 import { goToPage, pageFromHash, type Page } from "./page";
-import { applyAutoTags, addManualSong, removeManualSong } from "./catalog/tagging";
 import { nextVideo, previousVideo, shuffledCopy, startVideo } from "./playback/nextVideo";
+import * as ops from "./library/ops";
 import { hydrateState } from "./storage/hydrate";
 import { isStarterShaped } from "./storage/parse";
 import { loadCanonicalLibrary, pullLibrary, pushLibrary } from "./storage/remoteStore";
 import { activePlaylist, dropFromPlaylists, emptyState, type AppState, type PlayMode, type Playlist, type Video } from "./storage/types";
 import { fetchChannelUploads, fetchVideoById, parseVideoId, searchVideos } from "./youtube/dataApi";
 import { loadYoutubeApi } from "./youtube/iframePlayer";
+
+function isEmbedBlocked(code: number): boolean {
+  return code === 101 || code === 150;
+}
+
+function withCurrentVideo(s: AppState, videoId: string | null): AppState {
+  return s.currentVideoId === videoId ? s : { ...s, currentVideoId: videoId };
+}
 
 export function App() {
   const [state, setState] = useState<AppState>(() => emptyState());
@@ -58,23 +66,26 @@ export function App() {
     return catalogChanged(prev, next) ? { ...next, dataRev: (prev.dataRev ?? 0) + 1 } : next;
   }
 
+  /** Adopts server-provided state as-is (no dataRev bump). */
   function replace(next: AppState) {
     stateRef.current = next;
     setState(next);
   }
 
-  function commit(next: AppState) {
-    replace(withRev(stateRef.current, next));
+  /** Applies a local edit synchronously and returns the resulting state. */
+  function update(fn: (s: AppState) => AppState): AppState {
+    const prev = stateRef.current;
+    const next = fn(prev);
+    if (next === prev) return prev;
+    const bumped = withRev(prev, next);
+    stateRef.current = bumped;
+    setState(bumped);
+    return bumped;
   }
 
-  function patch(fn: (s: AppState) => AppState) {
-    setState((s) => {
-      const next = fn(s);
-      if (next === s) return s;
-      const bumped = withRev(s, next);
-      stateRef.current = bumped;
-      return bumped;
-    });
+  function setYearMode(value: boolean) {
+    usingYearQueueRef.current = value;
+    setUsingYearQueue(value);
   }
 
   useEffect(() => {
@@ -158,7 +169,7 @@ export function App() {
     const list = activePlaylist(state);
     const first = list?.videoIds[0];
     if (state.currentVideoId || !first) return;
-    patch((s) => (s.currentVideoId ? s : { ...s, currentVideoId: first }));
+    update((s) => (s.currentVideoId ? s : { ...s, currentVideoId: first }));
   }, [state.currentVideoId, state.playlists, state.activePlaylistId]);
 
   const playlist = activePlaylist(state);
@@ -189,7 +200,7 @@ export function App() {
     const input = playbackInput(s);
     const requested = videoId ?? s.currentVideoId;
     if (requested && s.videos[requested] && !input.videoIds.includes(requested)) {
-      commit({ ...s, currentVideoId: requested });
+      update((cur) => withCurrentVideo(cur, requested));
       setAutoplayBlocked(false);
       setSessionActive(true);
       playerRef.current?.loadAndPlay(requested);
@@ -203,25 +214,15 @@ export function App() {
       shuffleOrder: order,
     });
     patchShuffle(result.shuffleOrder);
-    commit({ ...s, currentVideoId: result.videoId });
+    update((cur) => withCurrentVideo(cur, result.videoId));
     setAutoplayBlocked(false);
     setSessionActive(Boolean(result.videoId));
     if (result.videoId) playerRef.current?.loadAndPlay(result.videoId);
   }
 
   function ingestAndPlay(video: Video) {
-    const s = stateRef.current;
-    const videos = { ...s.videos, [video.id]: video };
-    const current = activePlaylist(s);
-    let playlists = s.playlists;
-    if (current && !current.videoIds.includes(video.id) && !s.unplayableIds.includes(video.id)) {
-      playlists = s.playlists.map((p) =>
-        p.id === current.id ? { ...p, videoIds: [...p.videoIds, video.id] } : p,
-      );
-    }
-    commit({ ...s, videos, playlists, videoTags: applyAutoTags(videos, s.videoTags) });
-    usingYearQueueRef.current = false;
-    setUsingYearQueue(false);
+    update((s) => ops.addToPlaylist(ops.addVideo(s, video), s.activePlaylistId, video.id));
+    setYearMode(false);
     goToPage("watch");
     start(video.id);
   }
@@ -231,12 +232,8 @@ export function App() {
     if (kind === "next" || kind === "prev") oneShotRef.current = false;
     if (oneShotRef.current && (kind === "ended" || kind === "error")) {
       oneShotRef.current = false;
-      if (kind === "ended" && s.currentVideoId) {
-        commit({
-          ...s,
-          watchCounts: { ...s.watchCounts, [s.currentVideoId]: (s.watchCounts[s.currentVideoId] ?? 0) + 1 },
-        });
-      }
+      const id = s.currentVideoId;
+      if (kind === "ended" && id) update((cur) => ops.incrementWatch(cur, id));
       setSessionActive(false);
       return;
     }
@@ -253,39 +250,27 @@ export function App() {
         return;
       }
     }
-    const watchCounts =
-      kind === "ended" && s.currentVideoId
-        ? { ...s.watchCounts, [s.currentVideoId]: (s.watchCounts[s.currentVideoId] ?? 0) + 1 }
-        : s.watchCounts;
+    const watchedId = kind === "ended" ? s.currentVideoId : null;
+    const counted = watchedId ? ops.incrementWatch(s, watchedId) : s;
     if (kind === "ended" && !s.autoplayNext) {
-      commit({ ...s, watchCounts });
+      update(() => counted);
       setSessionActive(false);
       return;
     }
-    const input = { ...queue, watchCounts };
+    const input = { ...queue, watchCounts: counted.watchCounts };
     const result = kind === "prev" ? previousVideo(input) : nextVideo(input);
     patchShuffle(result.shuffleOrder);
-    commit({ ...s, watchCounts, currentVideoId: result.videoId });
+    update(() => withCurrentVideo(counted, result.videoId));
     if (!result.videoId) setSessionActive(false);
     else playerRef.current?.loadAndPlay(result.videoId);
   }
 
   function addToLibrary(video: Video) {
-    patch((s) => {
-      const videos = { ...s.videos, [video.id]: video };
-      return { ...s, videos, videoTags: applyAutoTags(videos, s.videoTags) };
-    });
+    update((s) => ops.addVideo(s, video));
   }
 
   function addManyToLibrary(videos: Video[]) {
-    patch((s) => {
-      const next = { ...s.videos };
-      for (const video of videos) {
-        if (s.unplayableIds.includes(video.id)) continue;
-        next[video.id] = next[video.id] ?? video;
-      }
-      return { ...s, videos: next, videoTags: applyAutoTags(next, s.videoTags) };
-    });
+    update((s) => ops.addVideos(s, videos));
   }
 
   async function addByInput(input: string) {
@@ -319,116 +304,45 @@ export function App() {
   }
 
   function addToPlaylist(videoId: string) {
-    patch((s) => {
-      const current = activePlaylist(s);
-      if (!current || current.videoIds.includes(videoId) || s.unplayableIds.includes(videoId)) return s;
-      return {
-        ...s,
-        playlists: s.playlists.map((p) => (p.id === current.id ? { ...p, videoIds: [...p.videoIds, videoId] } : p)),
-      };
-    });
+    update((s) => ops.addToPlaylist(s, s.activePlaylistId, videoId));
   }
 
   function removeFromLibrary(videoId: string) {
     if (stateRef.current.currentVideoId === videoId) setSessionActive(false);
-    patch((s) => {
-      const videos = { ...s.videos };
-      delete videos[videoId];
-      const videoTags = { ...s.videoTags };
-      delete videoTags[videoId];
-      return {
-        ...s,
-        videos,
-        videoTags,
-        playlists: s.playlists.map((p) => ({ ...p, videoIds: p.videoIds.filter((id) => id !== videoId) })),
-        currentVideoId: s.currentVideoId === videoId ? null : s.currentVideoId,
-      };
-    });
+    update((s) => ops.removeVideo(s, videoId));
   }
 
   function moveInPlaylist(index: number, direction: -1 | 1) {
-    patch((s) => {
-      const current = activePlaylist(s);
-      if (!current) return s;
-      const nextIndex = index + direction;
-      if (nextIndex < 0 || nextIndex >= current.videoIds.length) return s;
-      const videoIds = [...current.videoIds];
-      const a = videoIds[index];
-      const b = videoIds[nextIndex];
-      if (a === undefined || b === undefined) return s;
-      videoIds[index] = b;
-      videoIds[nextIndex] = a;
-      return {
-        ...s,
-        playlists: s.playlists.map((p) => (p.id === current.id ? { ...p, videoIds } : p)),
-      };
-    });
+    update((s) => ops.moveInPlaylist(s, s.activePlaylistId, index, direction));
   }
 
   function removeFromPlaylist(videoId: string) {
     if (stateRef.current.currentVideoId === videoId) setSessionActive(false);
-    patch((s) => {
-      const current = activePlaylist(s);
-      if (!current) return s;
-      return {
-        ...s,
-        playlists: s.playlists.map((p) =>
-          p.id === current.id ? { ...p, videoIds: p.videoIds.filter((id) => id !== videoId) } : p,
-        ),
-        currentVideoId: s.currentVideoId === videoId ? null : s.currentVideoId,
-      };
-    });
+    update((s) => ops.removeFromPlaylist(s, s.activePlaylistId, videoId));
   }
 
   function movePlaylist(direction: -1 | 1) {
-    patch((s) => {
-      const index = s.playlists.findIndex((p) => p.id === s.activePlaylistId);
-      const nextIndex = index + direction;
-      if (index < 0 || nextIndex < 0 || nextIndex >= s.playlists.length) return s;
-      const playlists = [...s.playlists];
-      const a = playlists[index];
-      const b = playlists[nextIndex];
-      if (a === undefined || b === undefined) return s;
-      playlists[index] = b;
-      playlists[nextIndex] = a;
-      return { ...s, playlists };
-    });
+    update((s) => ops.movePlaylist(s, s.activePlaylistId, direction));
   }
 
   function createPlaylist() {
     const id = crypto.randomUUID();
-    patch((s) => ({
-      ...s,
-      playlists: [...s.playlists, { id, name: `List ${s.playlists.length + 1}`, videoIds: [] }],
-      activePlaylistId: id,
-    }));
+    update((s) => ops.createPlaylist(s, id));
   }
 
   function renamePlaylist(name: string) {
-    const trimmed = name.trim();
-    if (!trimmed) return;
-    patch((s) => ({
-      ...s,
-      playlists: s.playlists.map((p) => (p.id === s.activePlaylistId ? { ...p, name: trimmed } : p)),
-    }));
+    update((s) => ops.renamePlaylist(s, s.activePlaylistId, name));
   }
 
   function deletePlaylist() {
-    patch((s) => {
-      const remaining = s.playlists.filter((p) => p.id !== s.activePlaylistId);
-      if (remaining.length === 0) {
-        const fresh = emptyState();
-        return { ...s, playlists: fresh.playlists, activePlaylistId: fresh.activePlaylistId, currentVideoId: null };
-      }
-      return { ...s, playlists: remaining, activePlaylistId: remaining[0]?.id ?? null };
-    });
+    update((s) => ops.deletePlaylist(s, s.activePlaylistId));
     setSessionActive(false);
   }
 
   function changeMode(mode: PlayMode) {
-    const input = playbackInput(state);
+    const input = playbackInput(stateRef.current);
     if (mode === "shuffle") patchShuffle(shuffledCopy(input.videoIds));
-    setState({ ...state, playMode: mode });
+    update((s) => (s.playMode === mode ? s : { ...s, playMode: mode }));
   }
 
   const libraryVideos = useMemo(() => Object.values(state.videos), [state.videos]);
@@ -445,13 +359,11 @@ export function App() {
   }, []);
 
   function preferYearQueue() {
-    usingYearQueueRef.current = true;
-    setUsingYearQueue(true);
+    setYearMode(true);
   }
 
   function playFromYearCard(video: Video) {
-    usingYearQueueRef.current = true;
-    setUsingYearQueue(true);
+    setYearMode(true);
     start(video.id);
     goToPage("watch");
   }
@@ -459,20 +371,16 @@ export function App() {
   function playYearPlaylist(year: number, videoIds: string[]) {
     const queue = { year, videoIds };
     yearQueueRef.current = queue;
-    usingYearQueueRef.current = true;
     setYearQueue(queue);
-    setUsingYearQueue(true);
+    setYearMode(true);
     const first = videoIds[0];
     goToPage("watch");
     start(first);
   }
 
   function playSavedPlaylist(id: string) {
-    usingYearQueueRef.current = false;
-    setUsingYearQueue(false);
-    const s = stateRef.current;
-    const next = s.activePlaylistId === id ? s : { ...s, activePlaylistId: id };
-    if (next !== s) commit(next);
+    setYearMode(false);
+    const next = update((s) => (s.activePlaylistId === id ? s : { ...s, activePlaylistId: id }));
     const list = next.playlists.find((playlist) => playlist.id === id);
     const first = list?.videoIds.find((videoId) => next.videos[videoId] && !next.unplayableIds.includes(videoId));
     if (!first) return;
@@ -482,13 +390,11 @@ export function App() {
 
   function selectWatchPlaylist(id: string) {
     if (parseYearPlaylistId(id) != null) {
-      usingYearQueueRef.current = true;
-      setUsingYearQueue(true);
+      setYearMode(true);
       return;
     }
-    usingYearQueueRef.current = false;
-    setUsingYearQueue(false);
-    patch((s) => ({ ...s, activePlaylistId: id }));
+    setYearMode(false);
+    update((s) => (s.activePlaylistId === id ? s : { ...s, activePlaylistId: id }));
   }
 
   return (
@@ -533,7 +439,7 @@ export function App() {
             if (code === 153) return;
             if (oneShotRef.current) {
               oneShotRef.current = false;
-              if (code === 101 || code === 150) setSkipNotice("この動画は埋め込みできません。");
+              if (isEmbedBlocked(code)) setSkipNotice("この動画は埋め込みできません。");
               setSessionActive(false);
               return;
             }
@@ -542,31 +448,30 @@ export function App() {
             const ids = playbackInput(s).videoIds;
             const inList = Boolean(id && ids.includes(id));
             if (!inList) {
-              if (code === 101 || code === 150) {
+              if (isEmbedBlocked(code)) {
                 setSkipNotice("この動画は埋め込みできません。");
               }
               setSessionActive(false);
               return;
             }
-            if ((code === 101 || code === 150) && id && usingYearQueueRef.current) {
-              const unplayableIds = s.unplayableIds.includes(id) ? s.unplayableIds : [...s.unplayableIds, id];
-              commit({ ...s, unplayableIds });
+            if (isEmbedBlocked(code) && id && usingYearQueueRef.current) {
+              update((cur) =>
+                cur.unplayableIds.includes(id) ? cur : { ...cur, unplayableIds: [...cur.unplayableIds, id] },
+              );
               setSkipNotice("この動画は埋め込みできません。");
               errorStreakRef.current = 0;
               advance("error");
               return;
             }
-            if ((code === 101 || code === 150) && id) {
+            if (isEmbedBlocked(code) && id) {
               const current = activePlaylist(s);
               const index = current?.videoIds.indexOf(id) ?? -1;
               const dropped = dropFromPlaylists(s, id);
               const remaining = activePlaylist(dropped)?.videoIds ?? [];
               const nextId = index >= 0 ? (remaining[index] ?? remaining[0] ?? null) : (remaining[0] ?? null);
-              const next = { ...dropped, currentVideoId: nextId };
-              stateRef.current = next;
+              update(() => ({ ...dropped, currentVideoId: nextId }));
               patchShuffle(shuffleRef.current.filter((videoId) => videoId !== id));
               setSkipNotice("埋め込みできない動画をプレイリストから削除しました。");
-              commit(next);
               errorStreakRef.current = 0;
               if (nextId) playerRef.current?.loadAndPlay(nextId);
               else setSessionActive(false);
@@ -594,7 +499,9 @@ export function App() {
           onPlay={(id) => start(id)}
           onPrev={() => advance("prev")}
           onNext={() => advance("next")}
-          onAutoplayNextChange={(value) => patch((s) => ({ ...s, autoplayNext: value }))}
+          onAutoplayNextChange={(value) =>
+            update((s) => (s.autoplayNext === value ? s : { ...s, autoplayNext: value }))
+          }
           onPlayModeChange={changeMode}
         />
       </div>
@@ -607,7 +514,9 @@ export function App() {
           videos={state.videos}
           watchCounts={state.watchCounts}
           currentVideoId={state.currentVideoId}
-          onSelectPlaylist={(id) => patch((s) => ({ ...s, activePlaylistId: id }))}
+          onSelectPlaylist={(id) =>
+            update((s) => (s.activePlaylistId === id ? s : { ...s, activePlaylistId: id }))
+          }
           onCreatePlaylist={createPlaylist}
           onMovePlaylist={movePlaylist}
           onRenamePlaylist={renamePlaylist}
@@ -615,8 +524,7 @@ export function App() {
           onMove={moveInPlaylist}
           onRemove={removeFromPlaylist}
           onPlay={(id) => {
-            usingYearQueueRef.current = false;
-            setUsingYearQueue(false);
+            setYearMode(false);
             goToPage("watch");
             start(id);
           }}
@@ -642,21 +550,8 @@ export function App() {
           onPlay={ingestAndPlay}
           onAddToPlaylist={addToPlaylist}
           onRemoveFromLibrary={removeFromLibrary}
-          onAddSongTag={(videoId, songId) => {
-            patch((s) => ({
-              ...s,
-              videoTags: { ...s.videoTags, [videoId]: addManualSong(s.videoTags[videoId], songId) },
-            }));
-          }}
-          onRemoveSongTag={(videoId, songId) => {
-            patch((s) => {
-              const next = removeManualSong(s.videoTags[videoId], songId);
-              const videoTags = { ...s.videoTags };
-              if (next) videoTags[videoId] = next;
-              else delete videoTags[videoId];
-              return { ...s, videoTags };
-            });
-          }}
+          onAddSongTag={(videoId, songId) => update((s) => ops.addSongTag(s, videoId, songId))}
+          onRemoveSongTag={(videoId, songId) => update((s) => ops.removeSongTag(s, videoId, songId))}
         />
       </div>
       </div>
