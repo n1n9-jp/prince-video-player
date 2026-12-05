@@ -176,7 +176,7 @@ assert.deepEqual(await pullLibrary(), { kind: "error", reason: "unreadable body"
 console.log("ok pullLibrary reports network errors, non-404 failures, and unreadable bodies as errors");
 
 const starterCalls = mockFetch(() => json({}));
-assert.deepEqual(await pushLibrary(empty), { ok: true });
+assert.deepEqual(await pushLibrary(empty), { ok: true, saved: null });
 assert.equal(starterCalls.length, 0, "starter-shaped state is not uploaded");
 
 mockFetch(() => json({ kept: rich, error: "refusing to replace" }, 409));
@@ -187,8 +187,11 @@ if (!refusedReal.ok) {
   assert.equal(Object.keys(refusedReal.kept?.videos ?? {}).length, 12);
 }
 const okCalls = mockFetch(() => json({ ok: true }));
-assert.deepEqual(await pushLibrary(rich, { force: true }), { ok: true });
+assert.deepEqual(await pushLibrary(rich, { force: true }), { ok: true, saved: null }, "a body that is not a library");
 assert.ok(okCalls[0]?.url.endsWith("?force=1"));
+assert.equal(okCalls[0]?.init?.method, "PUT");
+mockFetch(() => new Response("", { status: 200 }));
+assert.deepEqual(await pushLibrary(rich), { ok: true, saved: null }, "an empty body");
 mockFetch(() => new Response("boom", { status: 500 }));
 const failed = await pushLibrary(rich);
 assert.deepEqual(failed, { ok: false, kept: null, reason: "save failed (500)" });
@@ -197,3 +200,29 @@ mockFetch(() => {
 });
 assert.deepEqual(await pushLibrary(rich), { ok: false, kept: null, reason: "network" });
 console.log("ok pushLibrary skips starter data and reports the server's kept library on refusal");
+
+// 200 with a body: the stored library is returned, including a catalog the server kept.
+{
+  const sent = { ...sample(3), dataRev: 2 };
+  const stored = { ...sample(5), watchCounts: sent.watchCounts, dataRev: 7 };
+  const calls = mockFetch((call) => {
+    assert.equal(call.init?.method, "PUT");
+    assert.deepEqual(JSON.parse(String(call.init?.body)), sent, "the full state is sent");
+    return json(stored);
+  });
+  const result = await pushLibrary(sent);
+  assert.equal(calls.length, 1);
+  assert.ok(result.ok);
+  if (result.ok) {
+    assert.ok(result.saved);
+    assert.equal(result.saved.dataRev, 7);
+    assert.equal(Object.keys(result.saved.videos).length, 5);
+  }
+  mockFetch(() => json(sent));
+  const echoed = await pushLibrary(sent);
+  assert.ok(echoed.ok && echoed.saved?.dataRev === 2);
+  // 5xx with a JSON error body is a failure without a kept library.
+  mockFetch(() => json({ error: "kv down" }, 503));
+  assert.deepEqual(await pushLibrary(sent), { ok: false, kept: null, reason: "kv down" });
+  console.log("ok pushLibrary returns the library the server stored on 200");
+}

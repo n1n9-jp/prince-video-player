@@ -23,11 +23,18 @@ function mergeWatchCounts(local: Record<string, number>, remote: Record<string, 
 // worker/index.ts compares dataRev the same way on save (a lower incoming dataRev keeps
 // the server's catalog). Watch counts take the larger value per video, and everything
 // else stays local. Returns `local` itself when nothing changes.
-export function mergeRemote(local: AppState, remote: AppState): AppState {
+//
+// With `catalog: "remote"` the remote catalog (and its dataRev) is taken whatever the
+// dataRev comparison says. Use it when the server has refused the local catalog
+// (a 409 on save): the server's copy is the one that stands. Watch counts and the
+// local-only fields are merged the same way as without the option.
+export type MergeOptions = { catalog?: "byRev" | "remote" };
+
+export function mergeRemote(local: AppState, remote: AppState, options?: MergeOptions): AppState {
   const watchCounts = mergeWatchCounts(local.watchCounts, remote.watchCounts);
 
   let next: AppState = local;
-  if (remote.dataRev > local.dataRev) {
+  if (options?.catalog === "remote" || remote.dataRev > local.dataRev) {
     const adopted = hydrateState(remote);
     next = {
       ...local,

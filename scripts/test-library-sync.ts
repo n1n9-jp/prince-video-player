@@ -4,7 +4,10 @@ import { emptyState, type AppState, type Video } from "../src/storage/types.ts";
 import {
   REFRESH_COOLDOWN_MS,
   foldRemote,
+  foldSaveResult,
   hasUnsavedChanges,
+  retryDelay,
+  saveStatus,
   shouldRefresh,
 } from "../src/storage/useLibrarySync.ts";
 
@@ -107,4 +110,150 @@ function library(): AppState {
   assert.equal(result.synced, synced);
   assert.equal(hasUnsavedChanges(local, result.synced), true);
   console.log("ok foldRemote with nothing new keeps local edits pending");
+}
+
+// The state the page shows after a save answer, and whether another PUT would follow.
+function afterSave(current: AppState, sent: AppState, synced: AppState | null, result: Parameters<typeof foldSaveResult>[3]) {
+  const outcome = foldSaveResult(current, sent, synced, result);
+  const shown = outcome.next ?? current;
+  return { ...outcome, shown, putAgain: hasUnsavedChanges(shown, outcome.synced) };
+}
+
+// foldSaveResult: 200 echoing what was sent marks it saved; no further PUT.
+{
+  const synced = library();
+  const sent: AppState = { ...synced, playlists: [{ id: "p1", name: "Mine", videoIds: ["b", "a", "c"] }], dataRev: 5 };
+  const r = afterSave(sent, sent, synced, { ok: true, saved: structuredClone(sent) });
+  assert.equal(r.next, null, "nothing to replace");
+  assert.equal(r.synced, sent);
+  assert.equal(r.notice, null);
+  assert.equal(r.failed, false);
+  assert.equal(r.putAgain, false);
+  // A 200 without a readable body keeps the old behaviour.
+  const bare = afterSave(sent, sent, synced, { ok: true, saved: null });
+  assert.equal(bare.synced, sent);
+  assert.equal(bare.putAgain, false);
+  console.log("ok foldSaveResult: an accepted save is remembered and does not repeat");
+}
+
+// foldSaveResult: 200 where the server kept its newer catalog -> adopt it, notice, no PUT loop.
+{
+  const synced = library();
+  const sent: AppState = { ...synced, playlists: [{ id: "p1", name: "Mine", videoIds: ["b", "a", "c"] }], dataRev: 5 };
+  const stored: AppState = {
+    ...structuredClone(sent),
+    playlists: [{ id: "p1", name: "Mine", videoIds: ["c", "b", "a"] }],
+    dataRev: 7,
+  };
+  // playMode changed locally while the PUT was in flight: it stays, and is still unsaved.
+  const r = afterSave({ ...sent, playMode: "shuffle" }, sent, synced, { ok: true, saved: stored });
+  assert.ok(r.next);
+  assert.deepEqual(r.shown.playlists[0]?.videoIds, ["c", "b", "a"], "the server's order is shown");
+  assert.equal(r.shown.dataRev, 7);
+  assert.equal(r.shown.playMode, "shuffle");
+  assert.equal(r.notice, "overridden");
+  assert.equal(r.putAgain, true, "the in-flight change is still saved");
+
+  const clean = afterSave(sent, sent, synced, { ok: true, saved: stored });
+  assert.ok(clean.next);
+  assert.deepEqual(clean.shown.playlists[0]?.videoIds, ["c", "b", "a"]);
+  assert.equal(clean.notice, "overridden");
+  assert.equal(clean.synced, clean.next, "remembered as matching the server");
+  assert.equal(clean.putAgain, false, "adopting the stored state does not trigger another PUT");
+  // Even if it were saved again, the same answer leaves nothing to do.
+  const again = afterSave(clean.shown, clean.shown, clean.synced, { ok: true, saved: structuredClone(stored) });
+  assert.equal(again.next, null);
+  assert.equal(again.notice, null);
+  assert.equal(again.putAgain, false);
+  console.log("ok foldSaveResult: a 200 that kept the server catalog is adopted with a notice and no loop");
+}
+
+// foldSaveResult: an edit made while the PUT was in flight survives an ordinary 200.
+{
+  const synced = library();
+  const sent: AppState = { ...synced, playlists: [{ id: "p1", name: "Mine", videoIds: ["b", "a", "c"] }], dataRev: 5 };
+  const later: AppState = { ...sent, playlists: [{ id: "p1", name: "Mine", videoIds: ["b", "c", "a"] }], dataRev: 6 };
+  const r = afterSave(later, sent, synced, { ok: true, saved: structuredClone(sent) });
+  assert.equal(r.next, null);
+  assert.equal(r.synced, sent);
+  assert.equal(r.notice, null);
+  assert.equal(r.putAgain, true, "the later edit is saved next");
+  console.log("ok foldSaveResult keeps edits made during the PUT pending");
+}
+
+// foldSaveResult: 409 takes the server's catalog, larger counts, keeps local-only fields.
+{
+  const synced = library();
+  const sent: AppState = {
+    ...synced,
+    playlists: [{ id: "p1", name: "Mine", videoIds: ["b", "a", "c"] }],
+    watchCounts: { a: 3 },
+    playMode: "leastPlayed",
+    currentVideoId: "b",
+    dataRev: 9,
+  };
+  const kept: AppState = {
+    ...structuredClone(synced),
+    playlists: [{ id: "p1", name: "Mine", videoIds: ["c", "a", "b"] }],
+    watchCounts: { a: 1, c: 4 },
+    playMode: "sequential",
+    currentVideoId: "a",
+    dataRev: 6,
+  };
+  const r = afterSave(sent, sent, synced, { ok: false, kept, reason: "refusing to shrink library" });
+  assert.ok(r.next);
+  assert.deepEqual(r.shown.playlists[0]?.videoIds, ["c", "a", "b"], "the server's catalog, though its dataRev is lower");
+  assert.equal(r.shown.dataRev, 6);
+  assert.deepEqual(r.shown.watchCounts, { a: 3, c: 4 });
+  assert.equal(r.shown.playMode, "leastPlayed", "the play mode is not reset");
+  assert.equal(r.shown.currentVideoId, "b");
+  assert.equal(r.notice, "rejected");
+  assert.equal(r.failed, false);
+  assert.equal(r.putAgain, false, "no PUT follows the refusal");
+  // A non-catalog edit made during the PUT stays and is saved next.
+  const during = afterSave({ ...sent, autoplayNext: false }, sent, synced, { ok: false, kept, reason: "x" });
+  assert.equal(during.shown.autoplayNext, false);
+  assert.deepEqual(during.shown.playlists[0]?.videoIds, ["c", "a", "b"]);
+  assert.equal(during.putAgain, true);
+  console.log("ok foldSaveResult: a 409 adopts the server catalog and keeps local settings");
+}
+
+// foldSaveResult: network or 5xx changes nothing and asks for a retry.
+{
+  const synced = library();
+  const sent: AppState = { ...synced, dataRev: 5 };
+  const r = afterSave(sent, sent, synced, { ok: false, kept: null, reason: "save failed (500)" });
+  assert.equal(r.next, null);
+  assert.equal(r.synced, synced, "still unsaved");
+  assert.equal(r.failed, true);
+  assert.equal(r.notice, null);
+  assert.equal(r.putAgain, true);
+  console.log("ok foldSaveResult: a failed save stays pending and asks for a retry");
+}
+
+// retryDelay: 5 s doubling, capped at 60 s.
+{
+  assert.deepEqual([1, 2, 3, 4, 5, 6, 20].map(retryDelay), [5000, 10_000, 20_000, 40_000, 60_000, 60_000, 60_000]);
+  assert.equal(retryDelay(0), 5000);
+  console.log("ok retryDelay backs off from 5 s to at most 60 s");
+}
+
+// saveStatus: nothing shown normally; retrying outranks a notice.
+{
+  assert.deepEqual(saveStatus({ saving: false, failures: 0, notice: null }), { state: "saved", message: null });
+  assert.deepEqual(saveStatus({ saving: true, failures: 0, notice: null }), { state: "saving", message: null });
+  assert.deepEqual(saveStatus({ saving: true, failures: 2, notice: null }), {
+    state: "retrying",
+    message: "保存できていません。再試行します。",
+  });
+  assert.deepEqual(saveStatus({ saving: false, failures: 0, notice: "overridden" }), {
+    state: "overridden",
+    message: "別の端末の変更を読み込みました。直前の編集は反映されていません。",
+  });
+  assert.deepEqual(saveStatus({ saving: true, failures: 0, notice: "rejected" }), {
+    state: "rejected",
+    message: "サーバーが変更を受け付けなかったため、元に戻しました。",
+  });
+  assert.equal(saveStatus({ saving: false, failures: 1, notice: "rejected" }).state, "retrying");
+  console.log("ok saveStatus shows a message only when retrying or after the server kept its catalog");
 }

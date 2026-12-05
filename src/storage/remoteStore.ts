@@ -3,8 +3,13 @@ import type { AppState } from "./types";
 
 const LIBRARY_API = "https://prince-tube.tokyo-air.workers.dev/api/library";
 
+// On success `saved` is the library the server stored, read from the response body
+// (null when nothing was sent or the body is unreadable). The server may store its own
+// catalog instead of the one sent (when the sent dataRev is older), so callers must
+// fold `saved` back in rather than assume the sent state is what the server has.
+// On a refusal (409) `kept` is the server's library; it is null for other failures.
 export type PushResult =
-  | { ok: true }
+  | { ok: true; saved: AppState | null }
   | { ok: false; kept: AppState | null; reason: string };
 
 // "empty" is the server's 404 (nothing stored yet); "error" is anything else that
@@ -40,7 +45,7 @@ export async function pullLibrary(): Promise<PullResult> {
 }
 
 export async function pushLibrary(state: AppState, options?: { force?: boolean }): Promise<PushResult> {
-  if (isStarterShaped(state) && !options?.force) return { ok: true };
+  if (isStarterShaped(state) && !options?.force) return { ok: true, saved: null };
   try {
     const url = options?.force ? `${LIBRARY_API}?force=1` : LIBRARY_API;
     const res = await fetch(url, {
@@ -48,7 +53,15 @@ export async function pushLibrary(state: AppState, options?: { force?: boolean }
       headers: { "content-type": "application/json", accept: "application/json" },
       body: JSON.stringify(state),
     });
-    if (res.ok) return { ok: true };
+    if (res.ok) {
+      let saved: AppState | null = null;
+      try {
+        saved = parseState(await res.json());
+      } catch {
+        saved = null;
+      }
+      return { ok: true, saved };
+    }
     let payload: unknown = null;
     try {
       payload = await res.json();

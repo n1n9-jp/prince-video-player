@@ -158,7 +158,40 @@ function base(): AppState {
   const localBefore = structuredClone(local);
   const remoteBefore = structuredClone(remote);
   mergeRemote(local, remote);
+  mergeRemote(local, remote, { catalog: "remote" });
   assert.deepEqual(local, localBefore);
   assert.deepEqual(remote, remoteBefore);
   console.log("ok arguments are not mutated");
+}
+
+// catalog: "remote" takes the server's catalog even when its dataRev is not higher.
+{
+  const local: AppState = {
+    ...base(),
+    playlists: [{ id: "p1", name: "Mine", videoIds: ["b", "a"] }],
+    watchCounts: { a: 4, b: 1 },
+    dataRev: 8,
+  };
+  const remote: AppState = {
+    ...structuredClone(base()),
+    videos: { a: video("a"), b: video("b"), c: video("c") },
+    playlists: [{ id: "p1", name: "Mine", videoIds: ["a", "c", "b"] }],
+    watchCounts: { a: 3, c: 2 },
+    playMode: "sequential",
+    currentVideoId: "c",
+    autoplayNext: true,
+    dataRev: 5,
+  };
+  const result = mergeRemote(local, remote, { catalog: "remote" });
+  assert.deepEqual(result.playlists, remote.playlists);
+  assert.deepEqual(Object.keys(result.videos).sort(), ["a", "b", "c"]);
+  assert.equal(result.dataRev, 5, "the server's dataRev comes with its catalog");
+  assert.deepEqual(result.watchCounts, { a: 4, b: 1, c: 2 }, "counts still take the larger value");
+  assert.equal(result.playMode, "shuffle", "local-only fields stay");
+  assert.equal(result.currentVideoId, "a");
+  assert.equal(result.autoplayNext, false);
+  // Without the option (or with "byRev") the same inputs keep the local catalog.
+  assert.equal(mergeRemote(local, remote).playlists, local.playlists);
+  assert.equal(mergeRemote(local, remote, { catalog: "byRev" }).playlists, local.playlists);
+  console.log("ok catalog: remote adopts the server catalog regardless of dataRev");
 }
