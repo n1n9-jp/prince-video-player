@@ -51,9 +51,15 @@ function reshuffle(ids: string[], avoidFirst: string | null): string[] {
   return order;
 }
 
-function ensureShuffleOrder(ids: string[], shuffleOrder: string[], avoidFirst: string | null): string[] {
+/**
+ * shuffleOrder がキューと同じ集合ならそのまま返す。違えば並びを作り直す。
+ * 作り直すとき、再生中の動画がキューにあればそれを先頭に置き、その周で残りを
+ * ちょうど1回ずつ辿れるようにする。
+ */
+function ensureShuffleOrder(ids: string[], shuffleOrder: string[], current: string | null): string[] {
   if (sameSet(ids, shuffleOrder) && shuffleOrder.length > 0) return shuffleOrder;
-  return reshuffle(ids, avoidFirst);
+  if (current !== null && ids.includes(current)) return shuffleFrom(ids, current);
+  return reshuffle(ids, current);
 }
 
 function sequentialNext(ids: string[], currentVideoId: string | null): string | null {

@@ -164,10 +164,30 @@ function sorted(ids: string[]): string[] {
   }
   const same = state();
   assert.equal(changeModeSession(same, session(), "sequential").state, same);
-  const sh = changeModeSession(state({ currentVideoId: "c" }), session(), "shuffle");
-  assert.equal(sh.state.playMode, "shuffle");
-  assert.deepEqual(sorted(sh.session.shuffleOrder), sorted(IDS));
-  console.log("ok changeModeSession sets the mode and reshuffles for shuffle");
+  for (let i = 0; i < TRIALS; i += 1) {
+    // the playing video heads the new order, so one lap of "next" visits every video once
+    const sh = changeModeSession(state({ currentVideoId: "c" }), session(), "shuffle");
+    assert.equal(sh.state.playMode, "shuffle");
+    assert.equal(sh.session.shuffleOrder[0], "c");
+    assert.deepEqual(sorted(sh.session.shuffleOrder), sorted(IDS));
+    let s = sh.state;
+    let sess = sh.session;
+    const seen = ["c"];
+    for (let k = 0; k < IDS.length - 1; k += 1) {
+      const r = advanceSession(s, sess, "next");
+      assert.ok(r.play !== null);
+      seen.push(r.play);
+      s = r.state;
+      sess = r.session;
+    }
+    assert.deepEqual(sorted(seen), sorted(IDS));
+    // re-selecting shuffle also restarts from the playing video
+    assert.equal(changeModeSession(s, sess, "shuffle").session.shuffleOrder[0], s.currentVideoId);
+    // the playing video is outside the queue: a plain shuffle of the queue
+    const off = changeModeSession(state({ currentVideoId: "lone" }), session(), "shuffle");
+    assert.deepEqual(sorted(off.session.shuffleOrder), sorted(IDS));
+  }
+  console.log("ok changeModeSession sets the mode and starts the shuffle at the playing video");
 }
 
 // playingSession

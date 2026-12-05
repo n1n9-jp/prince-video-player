@@ -192,3 +192,97 @@ function sorted(ids: string[]): string[] {
   assert.deepEqual(shuffleFrom(["a"], "a"), ["a"]);
   console.log("ok shuffleFrom keeps the set and puts first at the front");
 }
+
+// shuffle: walking one lap from a given state visits every video exactly once
+function lap(start: NextVideoInput, step: typeof nextVideo = nextVideo): string[] {
+  const seen = [start.currentVideoId as string];
+  let cur = start.currentVideoId;
+  let order = start.shuffleOrder;
+  for (let i = 0; i < start.videoIds.length - 1; i += 1) {
+    const r = step({ ...start, currentVideoId: cur, shuffleOrder: order });
+    assert.ok(r.videoId !== null);
+    seen.push(r.videoId);
+    cur = r.videoId;
+    order = r.shuffleOrder;
+  }
+  return seen;
+}
+
+function assertOnePass(seen: string[], ids: string[]) {
+  assert.equal(new Set(seen).size, seen.length, `duplicate in ${seen.join(",")}`);
+  assert.deepEqual(sorted(seen), sorted(ids));
+}
+
+// (a) switching to shuffle: the order starts at the current video
+{
+  for (const current of IDS) {
+    for (let i = 0; i < TRIALS; i += 1) {
+      const order = shuffleFrom(IDS, current);
+      assert.equal(order[0], current);
+      assertOnePass(lap(input("shuffle", { currentVideoId: current, shuffleOrder: order })), IDS);
+    }
+  }
+  console.log("ok shuffle from the current video visits every video once");
+}
+
+// (b) the queue changed: the rebuilt order starts at the current video
+{
+  const changes: Array<{ name: string; ids: string[]; current: string; stale: string[] }> = [
+    { name: "added", ids: [...IDS, "f"], current: "c", stale: ["e", "a", "c", "b", "d"] },
+    { name: "removed", ids: ["a", "b", "c", "e"], current: "e", stale: ["e", "a", "c", "b", "d"] },
+    { name: "year switch", ids: ["p", "q", "c", "r"], current: "c", stale: IDS },
+    { name: "empty order", ids: IDS, current: "b", stale: [] },
+  ];
+  for (const { name, ids, current, stale } of changes) {
+    for (let i = 0; i < TRIALS; i += 1) {
+      const base = input("shuffle", { videoIds: ids, currentVideoId: current, shuffleOrder: stale });
+      const next = nextVideo(base);
+      assert.equal(next.shuffleOrder[0], current, name);
+      assert.equal(next.videoId, next.shuffleOrder[1], name);
+      assert.deepEqual(sorted(next.shuffleOrder), sorted(ids), name);
+      assertOnePass(lap(base), ids);
+
+      const prev = previousVideo(base);
+      assert.equal(prev.shuffleOrder[0], current, name);
+      assert.equal(prev.videoId, prev.shuffleOrder[prev.shuffleOrder.length - 1], name);
+      assertOnePass(lap(base, previousVideo), ids);
+    }
+  }
+  // the current video left the queue: a fresh order of the new queue, from its head
+  for (let i = 0; i < TRIALS; i += 1) {
+    const ids = ["a", "b", "d", "e"];
+    const r = nextVideo(input("shuffle", { videoIds: ids, currentVideoId: "c", shuffleOrder: IDS }));
+    assert.deepEqual(sorted(r.shuffleOrder), sorted(ids));
+    assert.equal(r.videoId, r.shuffleOrder[0]);
+    assertOnePass(lap(input("shuffle", { videoIds: ids, currentVideoId: r.videoId, shuffleOrder: r.shuffleOrder })), ids);
+  }
+  // a single-video queue stays on that video
+  assert.equal(nextVideo(input("shuffle", { videoIds: ["x"], currentVideoId: "x", shuffleOrder: ["y"] })).videoId, "x");
+  assert.equal(previousVideo(input("shuffle", { videoIds: ["x"], currentVideoId: "x", shuffleOrder: [] })).videoId, "x");
+  console.log("ok shuffle rebuilt after a queue change starts at the current video and visits every video once");
+}
+
+// (c) previous at the head wraps to the tail; the following lap is a fresh full pass
+{
+  for (let i = 0; i < TRIALS; i += 1) {
+    const order = shuffleFrom(IDS, null);
+    const head = order[0] as string;
+    const tail = order[order.length - 1] as string;
+    const back = previousVideo(input("shuffle", { currentVideoId: head, shuffleOrder: order }));
+    assert.equal(back.videoId, tail);
+    assert.equal(back.shuffleOrder, order);
+    const seen: string[] = [];
+    let cur: string | null = tail;
+    let ord = back.shuffleOrder;
+    for (let k = 0; k < IDS.length; k += 1) {
+      const n = nextVideo(input("shuffle", { currentVideoId: cur, shuffleOrder: ord }));
+      assert.ok(n.videoId !== null);
+      seen.push(n.videoId);
+      cur = n.videoId;
+      ord = n.shuffleOrder;
+    }
+    assertOnePass(seen, IDS);
+    assert.notEqual(seen[0], tail);
+  }
+  console.log("ok shuffle previous at the head wraps to the tail and the next lap is a full pass");
+}

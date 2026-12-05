@@ -1,6 +1,6 @@
 import { incrementWatch } from "../library/ops";
 import { activePlaylist, dropFromPlaylists, type AppState, type PlayMode } from "../storage/types";
-import { nextVideo, previousVideo, shuffledCopy, startVideo } from "./nextVideo";
+import { nextVideo, previousVideo, shuffledCopy, shuffleFrom, startVideo } from "./nextVideo";
 
 // 再生セッションの判断を、React に依存しない純粋関数としてまとめる。
 // 各関数は「ライブラリの state」と「セッション」を受け取り、次の state・セッション・
@@ -196,7 +196,9 @@ export function playerErrorSession(s: AppState, session: Session, code: number):
 
 /** 再生モードを切り替える。 */
 export function changeModeSession(s: AppState, session: Session, mode: PlayMode): SessionStep {
-  const sess = mode === "shuffle" ? patch(session, { shuffleOrder: shuffledCopy(queueIds(s, session)) }) : session;
+  // 再生中の動画を先頭に置き、その周で残りをちょうど1回ずつ再生する。
+  const sess =
+    mode === "shuffle" ? patch(session, { shuffleOrder: shuffleFrom(queueIds(s, session), s.currentVideoId) }) : session;
   return { state: s.playMode === mode ? s : { ...s, playMode: mode }, session: sess, play: null };
 }
 
