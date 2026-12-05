@@ -88,13 +88,14 @@ export function removeVideo(s: AppState, videoId: string): AppState {
   return { ...s, videos, videoTags, playlists, currentVideoId: isCurrent ? null : s.currentVideoId };
 }
 
+/**
+ * Removes a video from one playlist only. It does not touch currentVideoId: whether playback
+ * stops depends on what is playing, which the caller (removeFromPlaylistSession) decides.
+ */
 export function removeFromPlaylist(s: AppState, playlistId: string | null, videoId: string): AppState {
-  if (!s.playlists.some((p) => p.id === playlistId)) return s;
-  const next = updatePlaylist(s, playlistId, (p) =>
+  return updatePlaylist(s, playlistId, (p) =>
     p.videoIds.includes(videoId) ? { ...p, videoIds: p.videoIds.filter((id) => id !== videoId) } : p,
   );
-  if (next.currentVideoId !== videoId) return next;
-  return { ...next, currentVideoId: null };
 }
 
 export function moveInPlaylist(
@@ -130,12 +131,13 @@ export function renamePlaylist(s: AppState, playlistId: string | null, name: str
   return updatePlaylist(s, playlistId, (p) => (p.name === trimmed ? p : { ...p, name: trimmed }));
 }
 
+/** Deletes a playlist. Like removeFromPlaylist, it leaves currentVideoId to the caller. */
 export function deletePlaylist(s: AppState, playlistId: string | null): AppState {
   if (!s.playlists.some((p) => p.id === playlistId)) return s;
   const remaining = s.playlists.filter((p) => p.id !== playlistId);
   if (remaining.length === 0) {
     const fresh = emptyState();
-    return { ...s, playlists: fresh.playlists, activePlaylistId: fresh.activePlaylistId, currentVideoId: null };
+    return { ...s, playlists: fresh.playlists, activePlaylistId: fresh.activePlaylistId };
   }
   return { ...s, playlists: remaining, activePlaylistId: remaining[0]?.id ?? null };
 }

@@ -107,7 +107,8 @@ function sample(): AppState {
   const next = ops.removeFromPlaylist(s, "p1", "b");
   assert.deepEqual(next.playlists[0]?.videoIds, ["a", "c"]);
   assert.deepEqual(next.playlists[1]?.videoIds, ["b"], "other playlists untouched");
-  assert.equal(next.currentVideoId, null);
+  // whether playback stops is decided by removeFromPlaylistSession, not here
+  assert.equal(next.currentVideoId, "b");
   const notCurrent = ops.removeFromPlaylist(s, "p1", "a");
   assert.equal(notCurrent.currentVideoId, "b");
   assert.equal(ops.removeFromPlaylist(s, "p1", "missing"), s);
@@ -172,7 +173,8 @@ function sample(): AppState {
   assert.notEqual(reset.playlists[0]?.id, "only");
   assert.deepEqual(reset.playlists[0]?.videoIds, []);
   assert.equal(reset.activePlaylistId, reset.playlists[0]?.id);
-  assert.equal(reset.currentVideoId, null);
+  // currentVideoId is left to deletePlaylistSession
+  assert.equal(reset.currentVideoId, "b");
   console.log("ok deletePlaylist");
 }
 
