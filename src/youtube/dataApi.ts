@@ -1,5 +1,5 @@
 import type { Video } from "../storage/types";
-import { youtubeErrorMessage, type YoutubeErrorBody } from "./apiError";
+import { QuotaExceededError, isQuotaExceeded, youtubeErrorMessage, type YoutubeErrorBody } from "./apiError";
 import { keepCueable } from "./iframePlayer";
 import { parseChannelRef, type ChannelRef } from "./parse";
 import { getCachedSearch, putCachedSearch } from "./searchCache";
@@ -8,7 +8,7 @@ export { parseVideoId } from "./parse";
 
 const YOUTUBE_API_BASE = "/api/youtube";
 
-const localApiKey = import.meta.env.DEV ? (import.meta.env.VITE_YOUTUBE_API_KEY?.trim() ?? "") : "";
+const localApiKey = import.meta.env?.DEV ? (import.meta.env.VITE_YOUTUBE_API_KEY?.trim() ?? "") : "";
 
 function hasLocalApiKey(): boolean {
   return localApiKey.length > 0;
@@ -59,6 +59,7 @@ async function fetchJson(url: string): Promise<unknown> {
   }
   if (!res.ok) {
     const parsed = (body && typeof body === "object" ? body : {}) as YoutubeErrorBody;
+    if (isQuotaExceeded(res.status, parsed)) throw new QuotaExceededError();
     throw new Error(youtubeErrorMessage(parsed, res.status, "YouTube API の呼び出しに失敗しました"));
   }
   return body;
@@ -169,7 +170,8 @@ export async function searchVideos(query: string, unplayableIds: string[] = []):
   if (cached) return cached.filter((video) => !blocked.has(video.id));
 
   const videos = await collectPlayable(query.trim());
-  putCachedSearch(key, videos);
+  // 0 件は一時的な失敗や確認漏れの可能性があるため保存せず、次回また問い合わせる。
+  if (videos.length > 0) putCachedSearch(key, videos);
   return videos.filter((video) => !blocked.has(video.id));
 }
 
@@ -192,7 +194,9 @@ async function keepEmbeddable(videos: Video[]): Promise<Video[]> {
         (body.items ?? []).filter((item) => item.id && item.status?.embeddable).map((item) => item.id as string),
       );
       kept.push(...group.filter((video) => allowed.has(video.id)));
-    } catch {
+    } catch (err) {
+      // 割り当て超過は握りつぶさない。確認していない動画が検索結果としてキャッシュされるのを防ぐ。
+      if (err instanceof QuotaExceededError) throw err;
       kept.push(...group);
     }
   }

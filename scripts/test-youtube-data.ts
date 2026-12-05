@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { QUOTA_EXCEEDED_MESSAGE, isQuotaExceeded, youtubeErrorMessage } from "../src/youtube/apiError.ts";
+import { searchVideos } from "../src/youtube/dataApi.ts";
 import { parseChannelRef, parseVideoId } from "../src/youtube/parse.ts";
 import {
   MAX_CACHED_QUERIES,
@@ -161,6 +162,90 @@ console.log("ok a quota failure drops the older half and retries");
   assert.ok((stub.data.get(SEARCH_CACHE_KEY)?.length ?? 0) <= 600);
 }
 console.log("ok search cache stays within a small storage limit");
+
+// 検索（fetch をモック）: 割り当て超過と 0 件はキャッシュに残らない
+{
+  const realFetch = globalThis.fetch;
+  type Reply = { status: number; body: unknown };
+  let calls: string[] = [];
+
+  function mockFetch(handler: (resource: string, params: URLSearchParams) => Reply): void {
+    globalThis.fetch = (async (input: unknown) => {
+      const url = new URL(String(input), "http://localhost");
+      calls.push(url.pathname.split("/").pop() ?? "");
+      const reply = handler(url.pathname.split("/").pop() ?? "", url.searchParams);
+      return new Response(JSON.stringify(reply.body), { status: reply.status });
+    }) as typeof fetch;
+  }
+
+  const searchItems = (ids: string[]) => ({
+    items: ids.map((id) => ({ id: { videoId: id }, snippet: { title: `song ${id}`, channelTitle: "fan" } })),
+  });
+  const quotaReply: Reply = { status: 403, body: quotaBody };
+
+  try {
+    // videos.list だけが割り当て超過: 検索全体が失敗し、保存しない
+    installStorage();
+    calls = [];
+    mockFetch((resource) => (resource === "search" ? { status: 200, body: searchItems(["aaaaaaaaaaa"]) } : quotaReply));
+    await assert.rejects(searchVideos("quota case"), (err: Error) => err.message === QUOTA_EXCEEDED_MESSAGE);
+    assert.equal(getCachedSearch("quota case"), undefined);
+    assert.ok(calls.includes("videos"));
+
+    // 割り当て超過以外の videos.list の失敗は従来どおり: 未確認のまま残し、保存する
+    installStorage();
+    mockFetch((resource) =>
+      resource === "search" ? { status: 200, body: searchItems(["bbbbbbbbbbb"]) } : { status: 500, body: { error: "boom" } },
+    );
+    assert.deepEqual((await searchVideos("server error")).map((v) => v.id), ["bbbbbbbbbbb"]);
+    assert.deepEqual(getCachedSearch("server error")?.map((v) => v.id), ["bbbbbbbbbbb"]);
+
+    // 403 でも割り当て超過ではない失敗（forbidden）は握りつぶす側
+    installStorage();
+    mockFetch((resource) =>
+      resource === "search"
+        ? { status: 200, body: searchItems(["ccccccccccc"]) }
+        : { status: 403, body: { error: { errors: [{ reason: "forbidden" }] } } },
+    );
+    assert.deepEqual((await searchVideos("forbidden")).map((v) => v.id), ["ccccccccccc"]);
+
+    // 0 件は保存せず、次回また問い合わせる
+    installStorage();
+    calls = [];
+    mockFetch(() => ({ status: 200, body: { items: [] } }));
+    assert.deepEqual(await searchVideos("nothing here"), []);
+    assert.equal(getCachedSearch("nothing here"), undefined);
+    const firstCalls = calls.length;
+    assert.ok(firstCalls > 0);
+    assert.deepEqual(await searchVideos("nothing here"), []);
+    assert.equal(calls.length, firstCalls * 2);
+
+    // 埋め込み不可を除いた結果は保存され、2 回目は通信しない
+    installStorage();
+    calls = [];
+    mockFetch((resource) =>
+      resource === "search"
+        ? { status: 200, body: searchItems(["ddddddddddd", "eeeeeeeeeee"]) }
+        : {
+            status: 200,
+            body: {
+              items: [
+                { id: "ddddddddddd", status: { embeddable: true } },
+                { id: "eeeeeeeeeee", status: { embeddable: false } },
+              ],
+            },
+          },
+    );
+    assert.deepEqual((await searchVideos("ok case")).map((v) => v.id), ["ddddddddddd"]);
+    assert.deepEqual(getCachedSearch("ok case")?.map((v) => v.id), ["ddddddddddd"]);
+    calls = [];
+    assert.deepEqual((await searchVideos("ok case")).map((v) => v.id), ["ddddddddddd"]);
+    assert.equal(calls.length, 0);
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+}
+console.log("ok search fails on quota without caching, and never caches empty results");
 
 Object.defineProperty(globalThis, "localStorage", { value: undefined, configurable: true, writable: true });
 assert.doesNotThrow(() => putCachedSearch("nostorage", [video("v")]));
