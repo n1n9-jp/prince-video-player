@@ -27,7 +27,6 @@ export type AppState = {
   currentVideoId: string | null;
   unplayableIds: string[];
   autoplayNext: boolean;
-  starterVersion: number;
   videoTags: Record<string, VideoTagging>;
   dataRev: number;
 };
@@ -43,7 +42,6 @@ export function emptyState(): AppState {
     currentVideoId: null,
     unplayableIds: [],
     autoplayNext: true,
-    starterVersion: 0,
     videoTags: {},
     dataRev: 0,
   };

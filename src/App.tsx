@@ -124,7 +124,6 @@ export function App() {
   }
 
   async function runSearch(query: string) {
-    goToPage("library");
     setSearchBusy(true);
     setSearchError(null);
     try {

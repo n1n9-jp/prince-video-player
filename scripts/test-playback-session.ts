@@ -49,7 +49,6 @@ function state(overrides: Partial<AppState> = {}): AppState {
     currentVideoId: null,
     unplayableIds: [],
     autoplayNext: true,
-    starterVersion: 0,
     videoTags: {},
     dataRev: 0,
     ...overrides,

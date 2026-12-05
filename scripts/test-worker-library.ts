@@ -45,7 +45,6 @@ function sample(n: number, patch: Partial<AppState> = {}): AppState {
     currentVideoId: "vid0",
     unplayableIds: [],
     autoplayNext: true,
-    starterVersion: 1,
     videoTags: {},
     dataRev: 1,
     ...patch,
@@ -103,7 +102,6 @@ const put = (kv: Kv, state: unknown, query = "") => send(kv, "/api/library", "PU
   const reordered = {
     dataRev: 2,
     videoTags: {},
-    starterVersion: 1,
     autoplayNext: true,
     unplayableIds: [],
     currentVideoId: "vid3",

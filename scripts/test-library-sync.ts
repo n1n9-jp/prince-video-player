@@ -26,7 +26,6 @@ function library(): AppState {
     currentVideoId: "a",
     unplayableIds: [],
     autoplayNext: true,
-    starterVersion: 1,
     videoTags: {},
     dataRev: 4,
   };

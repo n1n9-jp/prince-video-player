@@ -111,7 +111,6 @@ export function parseState(raw: unknown): AppState | null {
     currentVideoId: typeof s.currentVideoId === "string" ? s.currentVideoId : null,
     unplayableIds,
     autoplayNext: s.autoplayNext === false ? false : true,
-    starterVersion: typeof s.starterVersion === "number" && Number.isFinite(s.starterVersion) ? s.starterVersion : 0,
     videoTags,
     dataRev: typeof s.dataRev === "number" && Number.isFinite(s.dataRev) && s.dataRev >= 0 ? Math.floor(s.dataRev) : 0,
   };

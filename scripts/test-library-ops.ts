@@ -20,7 +20,6 @@ function sample(): AppState {
     currentVideoId: "b",
     unplayableIds: ["x"],
     autoplayNext: true,
-    starterVersion: 1,
     videoTags: {},
     dataRev: 3,
   };

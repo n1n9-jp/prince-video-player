@@ -26,7 +26,6 @@ function sample(n: number): AppState {
     currentVideoId: "vid0",
     unplayableIds: [],
     autoplayNext: true,
-    starterVersion: 1,
     videoTags: {},
     dataRev: 0,
   };
@@ -73,8 +72,14 @@ assert.ok(mismatched.videos["real-id"]);
 assert.equal(mismatched.playMode, "leastPlayed");
 console.log("ok parse keeps a video whose object key does not match id");
 
+// Data saved by older builds may still carry the removed starterVersion key.
+const legacy = parseState({ videos: {}, playlists: [], starterVersion: 7 });
+assert.ok(legacy);
+assert.ok(!("starterVersion" in legacy));
+console.log("ok parse ignores the retired starterVersion key in saved data");
+
 const rich = sample(12);
-const emptyParsed = parseState({ videos: {}, playlists: [], starterVersion: 0 });
+const emptyParsed = parseState({ videos: {}, playlists: [] });
 assert.ok(emptyParsed);
 const empty = hydrateState(emptyParsed);
 assert.equal(Object.keys(empty.videos).length, 0);

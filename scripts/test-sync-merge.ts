@@ -17,7 +17,6 @@ function base(): AppState {
     currentVideoId: "a",
     unplayableIds: [],
     autoplayNext: false,
-    starterVersion: 3,
     videoTags: {},
     dataRev: 5,
   };
@@ -40,7 +39,6 @@ function base(): AppState {
     playlists: [{ id: "p1", name: "Renamed", videoIds: ["c", "a"] }],
     playMode: "sequential",
     autoplayNext: true,
-    starterVersion: 9,
     dataRev: 6,
   };
   const result = mergeRemote(local, remote);
@@ -50,7 +48,6 @@ function base(): AppState {
   assert.equal(result.dataRev, 6);
   assert.equal(result.playMode, "shuffle");
   assert.equal(result.autoplayNext, false);
-  assert.equal(result.starterVersion, 3);
   assert.equal(result.currentVideoId, "a");
   assert.equal(result.activePlaylistId, "p1");
   console.log("ok newer remote catalog is adopted, local settings kept");
