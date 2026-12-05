@@ -1,4 +1,5 @@
 import { catalogIndex } from "./index";
+import { performanceYear } from "./performanceYear";
 import type { Song, VideoTagging } from "./types";
 import type { Video } from "../storage/types";
 
@@ -26,27 +27,35 @@ export function songYear(song: Song): number | undefined {
   return Number.isFinite(y) ? y : undefined;
 }
 
+/**
+ * 動画と曲の組ごとの年: ライブ・番組出演などの記録で、題名から公演・放送の年が分かればその年
+ * （`performanceYear`）、なければ曲の初出年（`songYear`）。
+ */
 export function buildYearIndex(videos: Record<string, Video>, videoTags: Record<string, VideoTagging>): YearIndex {
-  const videoIdsBySong = new Map<string, string[]>();
-  for (const [videoId, tagging] of Object.entries(videoTags)) {
-    if (!videos[videoId]) continue;
-    for (const songId of tagging.songIds) {
-      const list = videoIdsBySong.get(songId);
-      if (list) list.push(videoId);
-      else videoIdsBySong.set(songId, [videoId]);
-    }
-  }
-
+  // 曲ごと・年ごとに動画を集める。同じ曲でも、スタジオ版は初出年に、ライブ版は公演年に入る。
+  const entries = new Map<string, PlayableSong>();
   const songsByYear = new Map<number, PlayableSong[]>();
-  for (const [songId, videoIds] of videoIdsBySong) {
-    const song = catalogIndex.songsById.get(songId);
-    if (!song) continue;
-    const year = songYear(song);
-    if (year == null) continue;
-    const entry: PlayableSong = { song, year, videoIds };
-    const list = songsByYear.get(year);
-    if (list) list.push(entry);
-    else songsByYear.set(year, [entry]);
+  for (const [videoId, tagging] of Object.entries(videoTags)) {
+    const video = videos[videoId];
+    if (!video) continue;
+    const liveYear = performanceYear(video.title, tagging);
+    for (const songId of tagging.songIds) {
+      const song = catalogIndex.songsById.get(songId);
+      if (!song) continue;
+      const year = liveYear ?? songYear(song);
+      if (year == null) continue;
+      const key = `${year}\u0000${songId}`;
+      const entry = entries.get(key);
+      if (entry) {
+        if (!entry.videoIds.includes(videoId)) entry.videoIds.push(videoId);
+        continue;
+      }
+      const created: PlayableSong = { song, year, videoIds: [videoId] };
+      entries.set(key, created);
+      const list = songsByYear.get(year);
+      if (list) list.push(created);
+      else songsByYear.set(year, [created]);
+    }
   }
 
   for (const list of songsByYear.values()) {

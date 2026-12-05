@@ -82,4 +82,29 @@ const emptied = yearPlaylists(multi, multiVideos, new Set(["c"]));
 assert.deepEqual(emptied.map((list) => list.year), [1984]);
 assert.deepEqual(yearPlaylists(multi, { a: video("a"), b: video("b") }, new Set(["a", "b"])), []);
 
+// 公演年: ライブなどの記録は題名の公演年に入り、曲の初出年には入らない。スタジオ版は初出年のまま。
+const liveVideos = {
+  studio: video("studio"),
+  live: { ...video("live"), title: "PRINCE Live⚜️ When Doves Cry - Tokyo Dome 1990 [Live Audio]" },
+  syracuse: video("syracuse"),
+};
+const live = buildYearIndex(liveVideos, {
+  studio: tagging("when-doves-cry"),
+  live: tagging("when-doves-cry"),
+  // 手動タグでも公演に一致していれば公演年
+  syracuse: { ...tagging("purple-rain"), concertId: "syracuse-1985-03-30" },
+});
+assert.deepEqual(live.songsByYear.get(1984)?.map((entry) => [entry.song.id, entry.videoIds]), [["when-doves-cry", ["studio"]]]);
+assert.deepEqual(live.songsByYear.get(1990)?.map((entry) => [entry.song.id, entry.year, entry.videoIds]), [["when-doves-cry", 1990, ["live"]]]);
+assert.deepEqual(live.songsByYear.get(1985)?.map((entry) => [entry.song.id, entry.videoIds]), [["purple-rain", ["syracuse"]]]);
+const purpleRain = catalogIndex.songsById.get("purple-rain");
+assert.ok(purpleRain);
+assert.equal(songYear(purpleRain), 1984);
+assert.deepEqual(live.bars, [
+  { year: 1984, count: 1 },
+  { year: 1985, count: 1 },
+  { year: 1990, count: 1 },
+]);
+assert.deepEqual(videosForYear(live, 1990), ["live"]);
+
 console.log("ok year explore index");
