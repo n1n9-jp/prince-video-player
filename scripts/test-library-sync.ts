@@ -268,7 +268,7 @@ function afterSave(current: AppState, sent: AppState, synced: AppState | null, r
     currentVideoId: "a",
     dataRev: 6,
   };
-  const r = afterSave(sent, sent, synced, { ok: false, kept, reason: "refusing to shrink library" });
+  const r = afterSave(sent, sent, synced, { ok: false, kept, reason: "refusing to shrink library", retryable: false });
   assert.ok(r.next);
   assert.deepEqual(r.shown.playlists[0]?.videoIds, ["c", "a", "b"], "the server's catalog, though its dataRev is lower");
   assert.equal(r.shown.dataRev, 6);
@@ -279,7 +279,7 @@ function afterSave(current: AppState, sent: AppState, synced: AppState | null, r
   assert.equal(r.failed, false);
   assert.equal(r.putAgain, false, "no PUT follows the refusal");
   // A non-catalog edit made during the PUT stays and is saved next.
-  const during = afterSave({ ...sent, autoplayNext: false }, sent, synced, { ok: false, kept, reason: "x" });
+  const during = afterSave({ ...sent, autoplayNext: false }, sent, synced, { ok: false, kept, reason: "x", retryable: false });
   assert.equal(during.shown.autoplayNext, false);
   assert.deepEqual(during.shown.playlists[0]?.videoIds, ["c", "a", "b"]);
   assert.equal(during.putAgain, true);
@@ -290,13 +290,28 @@ function afterSave(current: AppState, sent: AppState, synced: AppState | null, r
 {
   const synced = library();
   const sent: AppState = { ...synced, dataRev: 5 };
-  const r = afterSave(sent, sent, synced, { ok: false, kept: null, reason: "save failed (500)" });
+  const r = afterSave(sent, sent, synced, { ok: false, kept: null, reason: "save failed (500)", retryable: true });
   assert.equal(r.next, null);
   assert.equal(r.synced, synced, "still unsaved");
   assert.equal(r.failed, true);
+  assert.equal(r.retryable, true);
   assert.equal(r.notice, null);
   assert.equal(r.putAgain, true);
   console.log("ok foldSaveResult: a failed save stays pending and asks for a retry");
+}
+
+// foldSaveResult: a failure that resending cannot fix is not retryable, and stays unsaved.
+{
+  const synced = library();
+  const sent: AppState = { ...synced, dataRev: 5 };
+  const r = afterSave(sent, sent, synced, { ok: false, kept: null, reason: "too large", retryable: false });
+  assert.equal(r.next, null);
+  assert.equal(r.synced, synced);
+  assert.equal(r.failed, true);
+  assert.equal(r.retryable, false);
+  assert.equal(r.notice, null);
+  assert.equal(r.putAgain, true, "a later edit or a refocus still tries to save");
+  console.log("ok foldSaveResult: a failure that cannot succeed on resend is marked not retryable");
 }
 
 // retryDelay: 5 s doubling, capped at 60 s.
@@ -323,5 +338,14 @@ function afterSave(current: AppState, sent: AppState, synced: AppState | null, r
     message: "サーバーが変更を受け付けなかったため、元に戻しました。",
   });
   assert.equal(saveStatus({ saving: false, failures: 1, notice: "rejected" }).state, "retrying");
+  const failedMessage = "保存できません。ページを再読み込みしてください。";
+  assert.deepEqual(saveStatus({ saving: false, failures: 0, notice: null, rejectedSave: true }), {
+    state: "failed",
+    message: failedMessage,
+  });
+  assert.equal(saveStatus({ saving: true, failures: 0, notice: null, rejectedSave: true }).message, failedMessage, "kept while saving again");
+  assert.equal(saveStatus({ saving: false, failures: 0, notice: "overridden", rejectedSave: true }).state, "failed");
+  assert.equal(saveStatus({ saving: false, failures: 2, notice: null, rejectedSave: true }).state, "retrying");
+  assert.equal(saveStatus({ saving: false, failures: 0, notice: null, rejectedSave: false }).state, "saved");
   console.log("ok saveStatus shows a message only when retrying or after the server kept its catalog");
 }

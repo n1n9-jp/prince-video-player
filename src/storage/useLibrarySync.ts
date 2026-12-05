@@ -15,13 +15,14 @@ export const NOTICE_MS = 8000;
 
 /** A save outcome the user should hear about: the server kept its catalog instead of ours. */
 export type SaveNotice = "overridden" | "rejected";
-export type SaveState = "saved" | "saving" | "retrying" | SaveNotice;
+export type SaveState = "saved" | "saving" | "retrying" | "failed" | SaveNotice;
 export type SaveStatus = { state: SaveState; message: string | null };
 
 const SAVE_MESSAGES: Record<SaveState, string | null> = {
   saved: null,
   saving: null,
   retrying: "保存できていません。再試行します。",
+  failed: "保存できません。ページを再読み込みしてください。",
   overridden: "別の端末の変更を読み込みました。直前の編集は反映されていません。",
   rejected: "サーバーが変更を受け付けなかったため、元に戻しました。",
 };
@@ -70,25 +71,32 @@ export function foldRemote(
  * - refusal with the server's library (409): the server's catalog is taken whatever
  *   the dataRev says; watch counts take the larger value and local-only fields stay.
  *   Notice "rejected".
- * - anything else (network, 5xx): nothing changes and `failed` asks for a retry.
+ * - anything else (network, 5xx, other 4xx): nothing changes and `failed` is set.
+ *   `retryable` says whether sending the same state again may work.
  */
 export function foldSaveResult(
   current: AppState,
   sent: AppState,
   synced: AppState | null,
   result: PushResult,
-): { next: AppState | null; synced: AppState | null; notice: SaveNotice | null; failed: boolean } {
+): {
+  next: AppState | null;
+  synced: AppState | null;
+  notice: SaveNotice | null;
+  failed: boolean;
+  retryable: boolean;
+} {
   if (result.ok) {
-    if (!result.saved) return { next: null, synced: sent, notice: null, failed: false };
+    if (!result.saved) return { next: null, synced: sent, notice: null, failed: false, retryable: false };
     const overridden = result.saved.dataRev > sent.dataRev;
     const folded = foldRemote(current, result.saved, sent, overridden ? { catalog: "remote" } : undefined);
-    return { ...folded, notice: overridden ? "overridden" : null, failed: false };
+    return { ...folded, notice: overridden ? "overridden" : null, failed: false, retryable: false };
   }
   if (result.kept) {
     const folded = foldRemote(current, result.kept, sent, { catalog: "remote" });
-    return { ...folded, notice: "rejected", failed: false };
+    return { ...folded, notice: "rejected", failed: false, retryable: false };
   }
-  return { next: null, synced, notice: null, failed: true };
+  return { next: null, synced, notice: null, failed: true, retryable: result.retryable };
 }
 
 /** Wait before the n-th consecutive retry (n >= 1): 5 s, doubling, at most 60 s. */
@@ -97,10 +105,27 @@ export function retryDelay(failures: number): number {
   return Math.min(RETRY_MAX_MS, RETRY_BASE_MS * 2 ** (n - 1));
 }
 
-/** What to show about saving. A failing save outranks a notice, which outranks an ordinary save. */
-export function saveStatus(input: { saving: boolean; failures: number; notice: SaveNotice | null }): SaveStatus {
+/**
+ * What to show about saving. A save that is being retried outranks one that cannot be
+ * saved (`rejectedSave`, kept until a save succeeds), which outranks a notice, which
+ * outranks an ordinary save.
+ */
+export function saveStatus(input: {
+  saving: boolean;
+  failures: number;
+  notice: SaveNotice | null;
+  rejectedSave?: boolean;
+}): SaveStatus {
   const state: SaveState =
-    input.failures > 0 ? "retrying" : input.notice ? input.notice : input.saving ? "saving" : "saved";
+    input.failures > 0
+      ? "retrying"
+      : input.rejectedSave
+        ? "failed"
+        : input.notice
+          ? input.notice
+          : input.saving
+            ? "saving"
+            : "saved";
   return { state, message: SAVE_MESSAGES[state] };
 }
 
@@ -120,10 +145,16 @@ export function useLibrarySync({ stateRef, state, replace }: Options): {
   const [status, setStatus] = useState<SyncStatus>("loading");
   const [loadAttempt, setLoadAttempt] = useState(0);
   const [saveTick, setSaveTick] = useState(0);
-  const [saveView, setSaveView] = useState<{ saving: boolean; failures: number; notice: SaveNotice | null }>({
+  const [saveView, setSaveView] = useState<{
+    saving: boolean;
+    failures: number;
+    notice: SaveNotice | null;
+    rejectedSave: boolean;
+  }>({
     saving: false,
     failures: 0,
     notice: null,
+    rejectedSave: false,
   });
 
   const statusRef = useRef<SyncStatus>("loading");
@@ -182,7 +213,12 @@ export function useLibrarySync({ stateRef, state, replace }: Options): {
       syncedRef.current = outcome.synced;
       if (outcome.next) replaceRef.current(outcome.next);
       setSaveView((v) => ({ ...v, saving: false }));
-      if (outcome.failed) {
+      if (outcome.failed && !outcome.retryable) {
+        // Sending the same state again cannot work: no retry timer. The message stays
+        // until a save succeeds; a new edit is still saved as usual.
+        stopRetrying();
+        setSaveView((v) => (v.rejectedSave ? v : { ...v, rejectedSave: true }));
+      } else if (outcome.failed) {
         failuresRef.current += 1;
         const failures = failuresRef.current;
         setSaveView((v) => ({ ...v, failures }));
@@ -193,6 +229,7 @@ export function useLibrarySync({ stateRef, state, replace }: Options): {
         }, retryDelay(failures));
       } else {
         stopRetrying();
+        setSaveView((v) => (v.rejectedSave ? { ...v, rejectedSave: false } : v));
         showNotice(outcome.notice);
       }
       // State changed while the PUT was in flight: decide again.

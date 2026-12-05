@@ -8,9 +8,19 @@ const LIBRARY_API = "https://prince-tube.tokyo-air.workers.dev/api/library";
 // catalog instead of the one sent (when the sent dataRev is older), so callers must
 // fold `saved` back in rather than assume the sent state is what the server has.
 // On a refusal (409) `kept` is the server's library; it is null for other failures.
+// `retryable` says whether sending the same state again can succeed (see isRetryableStatus).
 export type PushResult =
   | { ok: true; saved: AppState | null }
-  | { ok: false; kept: AppState | null; reason: string };
+  | { ok: false; kept: AppState | null; reason: string; retryable: boolean };
+
+/**
+ * Whether a failed save is worth sending again. Timeouts (408), rate limits (429) and
+ * server errors (5xx) may pass later; any other 4xx (400 unreadable, 413 too large, ...)
+ * is about the request itself and fails again the same way.
+ */
+export function isRetryableStatus(status: number): boolean {
+  return status === 408 || status === 429 || status >= 500;
+}
 
 // "empty" is the server's 404 (nothing stored yet); "error" is anything else that
 // did not yield a library, so callers never mistake a failure for an empty library.
@@ -72,8 +82,8 @@ export async function pushLibrary(state: AppState, options?: { force?: boolean }
       payload && typeof payload === "object" && "error" in payload && typeof payload.error === "string"
         ? payload.error
         : `save failed (${res.status})`;
-    return { ok: false, kept: parseBody(payload), reason };
+    return { ok: false, kept: parseBody(payload), reason, retryable: isRetryableStatus(res.status) };
   } catch {
-    return { ok: false, kept: null, reason: "network" };
+    return { ok: false, kept: null, reason: "network", retryable: true };
   }
 }

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { STARTER_VIDEOS } from "../src/storage/seed.ts";
 import { hydrateState } from "../src/storage/hydrate.ts";
 import { isDangerousReplace, isStarterShaped, parseState } from "../src/storage/parse.ts";
-import { pullLibrary, pushLibrary } from "../src/storage/remoteStore.ts";
+import { isRetryableStatus, pullLibrary, pushLibrary } from "../src/storage/remoteStore.ts";
 import type { AppState, Video } from "../src/storage/types.ts";
 
 function video(id: string, title = id): Video {
@@ -194,11 +194,11 @@ mockFetch(() => new Response("", { status: 200 }));
 assert.deepEqual(await pushLibrary(rich), { ok: true, saved: null }, "an empty body");
 mockFetch(() => new Response("boom", { status: 500 }));
 const failed = await pushLibrary(rich);
-assert.deepEqual(failed, { ok: false, kept: null, reason: "save failed (500)" });
+assert.deepEqual(failed, { ok: false, kept: null, reason: "save failed (500)", retryable: true });
 mockFetch(() => {
   throw new Error("offline");
 });
-assert.deepEqual(await pushLibrary(rich), { ok: false, kept: null, reason: "network" });
+assert.deepEqual(await pushLibrary(rich), { ok: false, kept: null, reason: "network", retryable: true });
 console.log("ok pushLibrary skips starter data and reports the server's kept library on refusal");
 
 // 200 with a body: the stored library is returned, including a catalog the server kept.
@@ -223,6 +223,35 @@ console.log("ok pushLibrary skips starter data and reports the server's kept lib
   assert.ok(echoed.ok && echoed.saved?.dataRev === 2);
   // 5xx with a JSON error body is a failure without a kept library.
   mockFetch(() => json({ error: "kv down" }, 503));
-  assert.deepEqual(await pushLibrary(sent), { ok: false, kept: null, reason: "kv down" });
+  assert.deepEqual(await pushLibrary(sent), { ok: false, kept: null, reason: "kv down", retryable: true });
   console.log("ok pushLibrary returns the library the server stored on 200");
+}
+
+// Which failures are worth sending again: network, 408, 429 and 5xx; other 4xx never.
+{
+  for (const status of [408, 429, 500, 502, 503, 504]) assert.equal(isRetryableStatus(status), true, String(status));
+  for (const status of [400, 401, 403, 404, 405, 409, 413, 415, 422]) assert.equal(isRetryableStatus(status), false, String(status));
+
+  const sent = sample(3);
+  for (const status of [408, 429, 500, 503]) {
+    mockFetch(() => json({ error: "later" }, status));
+    const r = await pushLibrary(sent);
+    assert.ok(!r.ok);
+    if (!r.ok) assert.equal(r.retryable, true, `${status} is retried`);
+  }
+  mockFetch(() => json({ error: "payload too large" }, 413));
+  assert.deepEqual(await pushLibrary(sent), { ok: false, kept: null, reason: "payload too large", retryable: false });
+  mockFetch(() => json({ error: "unreadable body" }, 400));
+  assert.deepEqual(await pushLibrary(sent), { ok: false, kept: null, reason: "unreadable body", retryable: false });
+  mockFetch(() => new Response("nope", { status: 403 }));
+  assert.deepEqual(await pushLibrary(sent), { ok: false, kept: null, reason: "save failed (403)", retryable: false });
+  // A 409 that carries the server's library is a refusal handled by the caller, not a retry.
+  mockFetch(() => json({ kept: rich, error: "refusing to replace" }, 409));
+  const refused = await pushLibrary(sent);
+  assert.ok(!refused.ok);
+  if (!refused.ok) {
+    assert.ok(refused.kept);
+    assert.equal(refused.retryable, false);
+  }
+  console.log("ok pushLibrary marks only network, 408, 429 and 5xx failures as retryable");
 }
