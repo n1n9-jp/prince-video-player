@@ -5,6 +5,7 @@ import {
   defaultSource,
   deletePlaylistSession,
   displaySource,
+  dropMissingCurrentSession,
   ensureSource,
   initialSession,
   playerErrorSession,
@@ -672,4 +673,40 @@ function sorted(ids: string[]): string[] {
   assert.equal(resumeSession(s, stopped).play, null);
   assert.equal(resumeSession(s, stopped).session, stopped);
   console.log("ok resumeSession continues the current session");
+}
+
+// dropMissingCurrentSession: the playing video vanished from the library
+{
+  const gone = state({ currentVideoId: "ghost" });
+  const playing = session({ active: true, oneShot: true, shuffleOrder: ["a"] });
+  const r = dropMissingCurrentSession(gone, playing);
+  assert.equal(r.state.currentVideoId, null);
+  assert.equal(r.session.active, false);
+  assert.equal(r.session.oneShot, false);
+  assert.equal(r.pause, true);
+  assert.equal(r.play, null);
+  // the library itself is untouched
+  assert.equal(r.state.videos, gone.videos);
+  assert.equal(r.state.playlists, gone.playlists);
+
+  // the sync merge already cleared currentVideoId (mergeRemote): a session still running is stopped
+  const cleared = state();
+  const merged = dropMissingCurrentSession(cleared, playing);
+  assert.equal(merged.state, cleared);
+  assert.equal(merged.session.active, false);
+  assert.equal(merged.session.oneShot, false);
+  assert.equal(merged.pause, true);
+  assert.equal(merged.play, null);
+
+  // present, or nothing selected: no change
+  const here = state({ currentVideoId: "a" });
+  const same = dropMissingCurrentSession(here, playing);
+  assert.equal(same.state, here);
+  assert.equal(same.session, playing);
+  assert.equal(same.pause, undefined);
+  const idle = session();
+  const none = dropMissingCurrentSession(state(), idle);
+  assert.equal(none.session, idle);
+  assert.equal(none.pause, undefined);
+  console.log("ok dropMissingCurrentSession stops when the current video is gone");
 }

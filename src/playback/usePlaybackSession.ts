@@ -7,6 +7,7 @@ import {
   advanceSession,
   changeModeSession,
   deletePlaylistSession,
+  dropMissingCurrentSession,
   ensureSource,
   initialSession,
   playerErrorSession,
@@ -109,6 +110,11 @@ export function usePlaybackSession({ stateRef, update, playerRef, navigate }: Op
     if (stateRef.current.currentVideoId === videoId) stop();
   }
 
+  /** 再生中の動画がライブラリから消えていたら（同期で届いた削除など）、セッションを止める。 */
+  function stopIfCurrentMissing() {
+    run(dropMissingCurrentSession(stateRef.current, sessionRef.current));
+  }
+
   function changeMode(mode: PlayMode) {
     run(changeModeSession(stateRef.current, sessionRef.current, mode));
   }
@@ -191,6 +197,7 @@ export function usePlaybackSession({ stateRef, update, playerRef, navigate }: Op
     onAutoplayBlocked,
     stop,
     stopIfCurrent,
+    stopIfCurrentMissing,
     changeMode,
     setBrowseYear,
     playFromYearCard,

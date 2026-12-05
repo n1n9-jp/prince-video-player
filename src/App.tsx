@@ -80,6 +80,13 @@ export function App() {
     return () => window.removeEventListener("hashchange", onHash);
   }, []);
 
+  // 再生中の動画がライブラリから消えたら（別の端末での削除など）止める。currentVideoId だけの変更なので
+  // dataRev は増えない。同期のマージは消えた動画の currentVideoId を先に null にするので、null のままセッションが
+  // 続いているときも止める。下の effect が1本目を入れる前に実行する（その後は「セッションなし」に見えるため）。
+  useEffect(() => {
+    playback.stopIfCurrentMissing();
+  }, [state.currentVideoId, state.videos]);
+
   // 何も選ばれていなければ、表示中の元（再生の元、なければ既定）の1本目を入れる。
   // 編集ページの追加先とは結び付けない。
   useEffect(() => {

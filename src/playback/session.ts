@@ -380,6 +380,19 @@ export function resumeSession(s: AppState, session: Session): SessionStep {
   return { state: s, session: patch(session, { autoplayBlocked: false }), play: s.currentVideoId };
 }
 
+/**
+ * いまの動画がライブラリから消えていたら（別の端末での削除がサーバー同期で届いたときなど）、
+ * セッションを止め、プレーヤーを一時停止し、currentVideoId を null にする。消えていなければ何もしない。
+ * 同期のマージ（mergeRemote）は、消えた動画が currentVideoId なら先にそれを null にする。
+ * セッション中は currentVideoId が必ずあるので、「セッション中なのに null」も、動画が消えた場合として止める。
+ */
+export function dropMissingCurrentSession(s: AppState, session: Session): SessionStep {
+  const id = s.currentVideoId;
+  const missing = id ? !s.videos[id] : session.active;
+  if (!missing) return { state: s, session, play: null };
+  return { state: withCurrentVideo(s, null), session: stopSession(session), play: null, pause: true };
+}
+
 /** 動画の再生が始まったとき。連続エラーの回数もここで 0 に戻す。 */
 export function playingSession(session: Session): Session {
   return patch(session, { autoplayBlocked: false, skipNotice: null, errorStreak: 0 });
