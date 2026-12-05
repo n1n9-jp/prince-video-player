@@ -5,8 +5,8 @@ type Props = {
 };
 
 const links: { page: Page; label: string }[] = [
-  { page: "browse", label: "一覧" },
-  { page: "watch", label: "詳細" },
+  { page: "browse", label: "さがす" },
+  { page: "watch", label: "再生" },
   { page: "library", label: "編集" },
 ];
 
