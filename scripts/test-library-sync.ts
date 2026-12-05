@@ -365,11 +365,35 @@ function afterSave(current: AppState, sent: AppState, synced: AppState | null, r
   console.log("ok saveStatus shows a message only when retrying or after the server kept its catalog");
 }
 
-// shouldConfirmLeave: only when saving was refused for good and edits are still unsaved.
+// shouldConfirmLeave: asks whenever edits are not on the server, whatever the save is doing.
 {
-  assert.equal(shouldConfirmLeave({ rejectedSave: true, unsaved: true }), true);
-  assert.equal(shouldConfirmLeave({ rejectedSave: true, unsaved: false }), false, "nothing to lose");
-  assert.equal(shouldConfirmLeave({ rejectedSave: false, unsaved: true }), false, "an ordinary pending or retrying save is flushed or retried");
-  assert.equal(shouldConfirmLeave({ rejectedSave: false, unsaved: false }), false);
-  console.log("ok shouldConfirmLeave asks only for refused saves with unsaved edits");
+  const synced = library();
+  const edited: AppState = { ...synced, dataRev: 5 };
+  // Saved: the local state is the one the server has.
+  assert.equal(shouldConfirmLeave(synced, synced), false, "nothing to lose");
+  // Edited, the save is still waiting for its delay or running: not synced yet.
+  assert.equal(shouldConfirmLeave(edited, synced), true, "pending or in-flight save");
+  // The first save is not done yet: nothing known to match the server.
+  assert.equal(shouldConfirmLeave(edited, null), true);
+  // Retrying after a network failure or 5xx: the result leaves the synced reference alone.
+  for (const status of [null, 500, 503]) {
+    const r = afterSave(edited, edited, synced, { ok: false, kept: null, reason: "x", retryable: true, status });
+    assert.equal(r.retryable, true);
+    assert.equal(shouldConfirmLeave(edited, r.synced), true, `retrying (${status})`);
+  }
+  // Refused for good (400, 413): still unsaved.
+  for (const status of [400, 413]) {
+    const r = afterSave(edited, edited, synced, { ok: false, kept: null, reason: "x", retryable: false, status });
+    assert.equal(r.retryable, false);
+    assert.equal(shouldConfirmLeave(edited, r.synced), true, `refused (${status})`);
+  }
+  // Saved: synced follows the sent state, so nothing is asked.
+  const ok = afterSave(edited, edited, synced, { ok: true, saved: null });
+  assert.equal(shouldConfirmLeave(edited, ok.synced), false, "saved state matches");
+  // Edited again while that save was in flight: the newer edit is unsaved.
+  const newer: AppState = { ...edited, dataRev: 6 };
+  assert.equal(shouldConfirmLeave(newer, ok.synced), true, "an edit made during the save");
+  // Starter-shaped data is never uploaded, so it is not worth a prompt.
+  assert.equal(shouldConfirmLeave(hydrateState(emptyState()), null), false);
+  console.log("ok shouldConfirmLeave asks whenever edits are unsaved, however the save is going");
 }

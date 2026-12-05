@@ -141,12 +141,15 @@ export function saveStatus(input: {
 }
 
 /**
- * Whether leaving the page should ask for confirmation: only when saving was refused
- * for good (`rejectedSave`) and there are edits that never reached the server. An ordinary
- * pending or retrying save does not ask: it is flushed on pagehide or retried.
+ * Whether leaving the page should ask for confirmation: whenever there are edits that
+ * the server is not known to have, whatever the reason (a save waiting for its 0.4 s
+ * delay, one in flight, one being retried, or one the server refused for good).
+ * A save started on pagehide is not guaranteed to finish once the page is gone (the
+ * body is too large for a keepalive fetch), so the confirmation is the only guard.
+ * Once the server and the local state match, nothing is asked.
  */
-export function shouldConfirmLeave(input: { rejectedSave: boolean; unsaved: boolean }): boolean {
-  return input.rejectedSave && input.unsaved;
+export function shouldConfirmLeave(current: AppState, synced: AppState | null): boolean {
+  return hasUnsavedChanges(current, synced);
 }
 
 // ---- Hook ----
@@ -178,8 +181,6 @@ export function useLibrarySync({ stateRef, state, replace }: Options): {
     rejectedSave: false,
     rejectedStatus: null,
   });
-  const rejectedSaveRef = useRef(false);
-  rejectedSaveRef.current = saveView.rejectedSave;
 
   const statusRef = useRef<SyncStatus>("loading");
   const replaceRef = useRef(replace);
@@ -305,7 +306,7 @@ export function useLibrarySync({ stateRef, state, replace }: Options): {
     return () => window.clearTimeout(timer);
   }, [status, state, saveTick, save]);
 
-  // Save right away when the page is going away or hidden.
+  // Start a save right away when the page is going away or hidden (it may not finish; see shouldConfirmLeave).
   useEffect(() => {
     if (status !== "ready") return;
     function flush() {
@@ -322,11 +323,11 @@ export function useLibrarySync({ stateRef, state, replace }: Options): {
     };
   }, [status, save]);
 
-  // Ask before leaving while edits cannot be saved: a reload would drop them.
+  // Ask before leaving while edits are not on the server: the save started on pagehide
+  // may be cut off, and a reload would then drop them.
   useEffect(() => {
     function onBeforeUnload(event: BeforeUnloadEvent) {
-      const unsaved = hasUnsavedChanges(stateRef.current, syncedRef.current);
-      if (!shouldConfirmLeave({ rejectedSave: rejectedSaveRef.current, unsaved })) return;
+      if (!shouldConfirmLeave(stateRef.current, syncedRef.current)) return;
       event.preventDefault();
       event.returnValue = "";
     }
