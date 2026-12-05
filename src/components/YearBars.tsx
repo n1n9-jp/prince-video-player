@@ -1,6 +1,19 @@
-import { useEffect, useRef } from "react";
-import * as Plot from "@observablehq/plot";
+import { useEffect, useRef, useState } from "react";
 import type { YearBar } from "../catalog/yearIndex";
+
+type PlotModule = typeof import("./yearBarsPlot");
+
+// Plot（と d3）を含む yearBarsPlot は、棒グラフを描くときに初めて読み込む。
+// 失敗したら次の要求でやり直せるよう、キャッシュを捨てる。
+let plotPromise: Promise<PlotModule> | undefined;
+
+function loadPlot(): Promise<PlotModule> {
+  plotPromise ??= import("./yearBarsPlot").catch((error: unknown) => {
+    plotPromise = undefined;
+    throw error;
+  });
+  return plotPromise;
+}
 
 function token(node: HTMLElement, name: string, fallback: string): string {
   const value = getComputedStyle(node).getPropertyValue(name).trim();
@@ -19,12 +32,52 @@ export function YearBars({
   const containerRef = useRef<HTMLDivElement>(null);
   const onSelectYearRef = useRef(onSelectYear);
   onSelectYearRef.current = onSelectYear;
+  const [plotModule, setPlotModule] = useState<PlotModule | null>(null);
+  const [failed, setFailed] = useState(false);
+
+  // 「さがす」ページは非表示のまま常にマウントされている。再生・編集ページを直接開いたときに
+  // 読み込まないよう、置き場所が実際に表示された（display:none でなくなった）ときに初めて読み込む。
+  useEffect(() => {
+    const node = containerRef.current;
+    if (!node) return;
+    let cancelled = false;
+    let observer: IntersectionObserver | undefined;
+
+    function load() {
+      observer?.disconnect();
+      loadPlot().then(
+        (module) => {
+          if (!cancelled) setPlotModule(module);
+        },
+        () => {
+          if (!cancelled) setFailed(true);
+        },
+      );
+    }
+
+    if (typeof IntersectionObserver === "undefined") {
+      load();
+    } else {
+      observer = new IntersectionObserver(
+        (entries) => {
+          if (entries.some((entry) => entry.isIntersecting)) load();
+        },
+        { rootMargin: "200px" },
+      );
+      observer.observe(node);
+    }
+    return () => {
+      cancelled = true;
+      observer?.disconnect();
+    };
+  }, []);
 
   useEffect(() => {
     const root = containerRef.current;
-    if (!root) return;
+    if (!root || !plotModule) return;
+    const { createYearBarsPlot } = plotModule;
 
-    let plot: ReturnType<typeof Plot.plot> | undefined;
+    let plot: ReturnType<typeof createYearBarsPlot> | undefined;
     let focused: YearBar | null = null;
 
     function draw() {
@@ -35,66 +88,15 @@ export function YearBars({
       const width = node.clientWidth;
       if (width < 40 || rows.length === 0) return;
 
-      const gold = token(node, "--gold", "oklch(79% 0.11 86)");
-      const plum = token(node, "--plum", "oklch(36% 0.11 318)");
-      const ink = token(node, "--ink", "oklch(95% 0.025 92)");
-      const line = token(node, "--line", "oklch(32% 0.06 318)");
-      const raised = token(node, "--raised", "oklch(20% 0.065 318)");
-      const years = rows.map((row) => row.year);
-      const labeled = new Set(years.filter((year) => year % 5 === 0));
-      const first = years[0];
-      const last = years[years.length - 1];
-      if (first != null) labeled.add(first);
-      if (last != null) labeled.add(last);
-
-      plot = Plot.plot({
+      plot = createYearBarsPlot({
+        rows,
+        selectedYear,
         width,
-        height: 176,
-        marginTop: 10,
-        marginRight: 8,
-        marginBottom: 36,
-        marginLeft: 28,
-        style: {
-          background: "transparent",
-          color: ink,
-          fontSize: "10px",
-          overflow: "visible",
-          cursor: "pointer",
-        },
-        x: {
-          type: "band",
-          label: null,
-          tickRotate: -45,
-          tickSize: 3,
-          tickFormat: (year: number) => (labeled.has(year) ? String(year) : ""),
-        },
-        y: {
-          label: null,
-          grid: true,
-          tickSize: 0,
-          ticks: 4,
-        },
-        marks: [
-          Plot.ruleY([0], { stroke: line }),
-          Plot.barY(rows, {
-            x: "year",
-            y: "count",
-            fill: (d: YearBar) => (d.year === selectedYear ? gold : plum),
-            rx: 1,
-            insetLeft: 0.5,
-            insetRight: 0.5,
-          }),
-          Plot.tip(
-            rows,
-            Plot.pointerX({
-              x: "year",
-              y: "count",
-              title: (d: YearBar) => `${d.year} · ${d.count}曲`,
-              fill: raised,
-              stroke: line,
-            }),
-          ),
-        ],
+        gold: token(node, "--gold", "oklch(79% 0.11 86)"),
+        plum: token(node, "--plum", "oklch(36% 0.11 318)"),
+        ink: token(node, "--ink", "oklch(95% 0.025 92)"),
+        line: token(node, "--line", "oklch(32% 0.06 318)"),
+        raised: token(node, "--raised", "oklch(20% 0.065 318)"),
       });
 
       plot.addEventListener("input", () => {
@@ -115,7 +117,14 @@ export function YearBars({
       observer.disconnect();
       plot?.remove();
     };
-  }, [rows, selectedYear]);
+  }, [plotModule, rows, selectedYear]);
 
+  if (failed) {
+    return (
+      <div className="year-explore-plot year-explore-plot-error">
+        <p role="alert">年のグラフを読み込めませんでした。</p>
+      </div>
+    );
+  }
   return <div ref={containerRef} className="year-explore-plot" role="img" aria-label="発表年ごとの再生可能曲数" />;
 }
