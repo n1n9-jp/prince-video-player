@@ -1,4 +1,4 @@
-import { useRef } from "react";
+import { useEffect, useRef } from "react";
 import type { Video } from "../storage/types";
 
 type Props = {
@@ -33,7 +33,18 @@ export function MiniPlayerBar({
   onClose,
 }: Props) {
   const titleRef = useRef<HTMLButtonElement>(null);
+  const prevRef = useRef<HTMLButtonElement>(null);
+  const nextRef = useRef<HTMLButtonElement>(null);
   const title = video?.title ?? "再生ページへ";
+
+  // 「前へ」「次へ」にフォーカスがあるまま押せなくなると、フォーカスが body へ落ちる。同じバーの題名ボタンへ移す。
+  useEffect(() => {
+    if (canStep) return;
+    const focused = document.activeElement;
+    if (focused && (focused === prevRef.current || focused === nextRef.current)) {
+      titleRef.current?.focus({ preventScroll: true });
+    }
+  }, [canStep]);
 
   // 「再開」は押すと消えるので、同じバーの題名ボタンへフォーカスを移す。
   function resume() {
@@ -70,10 +81,10 @@ export function MiniPlayerBar({
           再開
         </button>
       ) : null}
-      <button type="button" className="btn-ghost" onClick={onPrev} disabled={!canStep}>
+      <button ref={prevRef} type="button" className="btn-ghost" onClick={onPrev} disabled={!canStep}>
         前へ
       </button>
-      <button type="button" className="btn-ghost" onClick={onNext} disabled={!canStep}>
+      <button ref={nextRef} type="button" className="btn-ghost" onClick={onNext} disabled={!canStep}>
         次へ
       </button>
       <button type="button" className="btn-ghost" onClick={close}>
