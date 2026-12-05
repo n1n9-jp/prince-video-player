@@ -85,6 +85,22 @@ export function videosForYear(index: YearIndex, year: number): string[] {
   return ids;
 }
 
+export type YearPlaylist = { year: number; videoIds: string[] };
+
+/** 年ごとの自動プレイリスト。再生できる動画がある年だけを、新しい年から返す。 */
+export function yearPlaylists(
+  index: YearIndex,
+  videos: Record<string, Video>,
+  blocked: ReadonlySet<string>,
+): YearPlaylist[] {
+  const lists: YearPlaylist[] = [];
+  for (const { year } of index.bars) {
+    const videoIds = videosForYear(index, year).filter((id) => videos[id] && !blocked.has(id));
+    if (videoIds.length > 0) lists.push({ year, videoIds });
+  }
+  return lists.sort((a, b) => b.year - a.year);
+}
+
 export function yearPlaylistId(year: number): string {
   return `year-${year}`;
 }
