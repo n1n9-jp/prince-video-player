@@ -87,7 +87,11 @@ export const PlayerStage = forwardRef<PlayerHandle, Props>(function PlayerStage(
   // プレーヤーは、初めて表示されるまで作らない（「さがす」を開いただけで埋め込みを読み込まない）。
   const [everShown, setEverShown] = useState(display !== "idle");
   if (display !== "idle" && !everShown) setEverShown(true);
-  const canCreate = Boolean(videoId) && everShown;
+  // 一度作ったプレーヤーは、動画が未選択（null）になっても保つ（作り直すと再生位置も読み込みも失う）。
+  // 次の動画が入ったら、下の effect が cueVideoById で読み込む。
+  const [everHadVideo, setEverHadVideo] = useState(false);
+  if (videoId && everShown && !everHadVideo) setEverHadVideo(true);
+  const canCreate = everHadVideo;
 
   const handlersRef = useRef({ onEnded, onError, onPlaying, onAutoplayBlocked });
   handlersRef.current = { onEnded, onError, onPlaying, onAutoplayBlocked };
