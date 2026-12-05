@@ -72,3 +72,12 @@ img {
 .app {
   min-height: 100%;
 }
+
+/* スキップリンクの移動先。フォーカスの輪郭は出さず、固定のトップバーに隠れない位置へ寄せる */
+main {
+  scroll-margin-top: calc(var(--header) + 0.5rem);
+}
+
+main:focus {
+  outline: none;
+}

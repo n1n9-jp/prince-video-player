@@ -188,6 +188,7 @@ export function App() {
       <div hidden={sync.status !== "ready"}>
       <Topbar page={page} save={sync.save} />
 
+      <main id="main" tabIndex={-1}>
       <BrowsePage
         active={page === "browse"}
         library={state}
@@ -258,6 +259,7 @@ export function App() {
           onRemoveSongTag: (videoId, songId) => update((s) => ops.removeSongTag(s, videoId, songId)),
         }}
       />
+      </main>
       </div>
     </div>
   );

@@ -129,31 +129,107 @@
   }
 }
 
-/* 保存の状態（再試行中・サーバー側を採ったとき）。ライブ領域として常に置き、ふだんは空で見えない */
+/*
+ * 保存の状態（再試行中・サーバー側を採ったとき）。ライブ領域として常に置き、ふだんは空で見えない。
+ * トップバーの中に場所を持ち、浮かせない（ナビ・タブ・検索欄・ミニ表示に重ならず、出入りでも本文が動かない）。
+ * 広い画面: 1 行目の、ロゴとナビのあいだ。トップバーの高さは変わらない。
+ * 狭い画面（下の @media）: ナビの下の 2 行目に、1 行ぶんを常に確保する。
+ */
+.topbar {
+  grid-template-columns: auto minmax(0, 1fr) auto;
+}
+
+.topbar .page-nav {
+  grid-column: 3;
+  grid-row: 1;
+}
+
 .save-status {
-  position: absolute;
-  top: calc(100% + 0.4rem);
-  right: 0.75rem;
-  max-width: min(26rem, calc(100% - 1.5rem));
+  grid-column: 2;
+  grid-row: 1;
+  justify-self: end;
+  min-width: 0;
+  max-width: 100%;
   margin: 0;
-  padding: 0.4rem 0.75rem;
+  padding: 0.2rem 0.75rem;
   border: 1px solid color-mix(in oklch, var(--gold) 45%, var(--line));
   border-radius: 8px;
   background: var(--raised);
   color: var(--ink);
   font-size: 0.78rem;
   line-height: 1.4;
-  box-shadow: 0 6px 18px oklch(0% 0 0 / 0.35);
-  /* 下のタブやボタンの操作を妨げない */
-  pointer-events: none;
 }
 
 .save-status:empty {
   padding: 0;
   border: 0;
-  box-shadow: none;
 }
 
-.save-status[data-state="retrying"] {
+.save-status[data-state="retrying"],
+.save-status[data-state="failed"] {
   border-color: color-mix(in oklch, var(--danger) 60%, var(--line));
+}
+
+@media (max-width: 860px) {
+  .topbar {
+    grid-template-columns: auto minmax(0, 1fr);
+    row-gap: 0;
+  }
+
+  .topbar .page-nav {
+    grid-column: 2;
+  }
+
+  /* 枠を持たない 1 行の文。通知のあいだだけ 2 行目に出る。文言が 1 行に収まるよう、狭い画面では文字を縮める */
+  .save-status {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    justify-self: stretch;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: none;
+    font-size: clamp(10px, calc((100vw - 1.8rem) / 33), 0.78rem);
+  }
+
+  /* 空のときは高さ 0 のまま残す（読み上げのため、要素は消さない）。行間は通知があるときだけ取る */
+  .save-status:not(:empty) {
+    margin-top: 0.3rem;
+  }
+
+  .save-status[data-state="retrying"],
+  .save-status[data-state="failed"] {
+    color: var(--danger);
+  }
+
+  .save-status[data-state="overridden"],
+  .save-status[data-state="rejected"] {
+    color: var(--gold);
+  }
+}
+
+/* スキップリンク: ふだんは見えず、キーボードでフォーカスしたときだけ、トップバーの左上に出る */
+.skip-link {
+  position: absolute;
+  top: 0.4rem;
+  left: 0.8rem;
+  z-index: 1;
+  padding: 0.4rem 0.8rem;
+  border: 1px solid var(--gold);
+  border-radius: 8px;
+  background: var(--raised);
+  color: var(--ink);
+  font-size: 0.85rem;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.skip-link:not(:focus) {
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  border: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }

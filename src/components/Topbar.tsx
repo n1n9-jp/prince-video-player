@@ -1,3 +1,4 @@
+import type { MouseEvent } from "react";
 import { hashForPage, type Page } from "../page";
 import type { SaveStatus } from "../storage/useLibrarySync";
 
@@ -12,9 +13,18 @@ const links: { page: Page; label: string }[] = [
   { page: "library", label: "編集" },
 ];
 
+/** Moves focus to <main>. The app uses hash routing, so following the link's own `#main` would switch pages. */
+function skipToMain(event: MouseEvent<HTMLAnchorElement>) {
+  event.preventDefault();
+  document.getElementById("main")?.focus();
+}
+
 export function Topbar({ page, save }: Props) {
   return (
     <header className="topbar">
+      <a className="skip-link" href="#main" onClick={skipToMain}>
+        本文へ移動
+      </a>
       <a className="wordmark" href="#/" aria-label="PrinceTube">
         <span className="mark" aria-hidden="true">
           <svg viewBox="0 0 30 20" width="36" height="24">
