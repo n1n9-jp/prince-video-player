@@ -9,7 +9,7 @@ import { parseYearPlaylistId, yearPlaylistId } from "./catalog/yearIndex";
 import { goToPage, pageFromHash, type Page } from "./page";
 import { applyAutoTags, addManualSong, removeManualSong } from "./catalog/tagging";
 import { nextVideo, previousVideo, shuffledCopy, startVideo } from "./playback/nextVideo";
-import { hydrateState } from "./storage/localStore";
+import { hydrateState } from "./storage/hydrate";
 import { isStarterShaped } from "./storage/parse";
 import { loadCanonicalLibrary, pullLibrary, pushLibrary } from "./storage/remoteStore";
 import { activePlaylist, dropFromPlaylists, emptyState, type AppState, type PlayMode, type Playlist, type Video } from "./storage/types";
@@ -123,7 +123,7 @@ export function App() {
     let cancelled = false;
 
     async function readServer() {
-      const loaded = await loadCanonicalLibrary(null);
+      const loaded = await loadCanonicalLibrary();
       if (cancelled) return;
       const next = loaded.state ? hydrateState(loaded.state) : hydrateState(emptyState());
       replace(next);

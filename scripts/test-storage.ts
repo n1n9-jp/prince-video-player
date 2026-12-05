@@ -1,18 +1,8 @@
 import assert from "node:assert/strict";
 import { STARTER_VIDEOS } from "../src/storage/seed.ts";
-import {
-  BACKUP_KEY,
-  STORAGE_KEY,
-  chooseServerLibrary,
-  hydrateState,
-  isDangerousReplace,
-  isStarterShaped,
-  localStore,
-  mergeStates,
-  parseState,
-  pickCanonical,
-  richness,
-} from "../src/storage/localStore.ts";
+import { hydrateState } from "../src/storage/hydrate.ts";
+import { isDangerousReplace, isStarterShaped, mergeStates, parseState } from "../src/storage/parse.ts";
+import { loadCanonicalLibrary, pullLibrary, pushLibrary } from "../src/storage/remoteStore.ts";
 import type { AppState, Video } from "../src/storage/types.ts";
 
 function video(id: string, title = id): Video {
@@ -40,32 +30,6 @@ function sample(n: number): AppState {
     videoTags: {},
     dataRev: 0,
   };
-}
-
-function installMemoryStorage() {
-  const data = new Map<string, string>();
-  const storage: Storage = {
-    get length() {
-      return data.size;
-    },
-    clear() {
-      data.clear();
-    },
-    getItem(key) {
-      return data.has(key) ? (data.get(key) ?? null) : null;
-    },
-    key(index) {
-      return [...data.keys()][index] ?? null;
-    },
-    removeItem(key) {
-      data.delete(key);
-    },
-    setItem(key, value) {
-      data.set(key, String(value));
-    },
-  };
-  Object.defineProperty(globalThis, "localStorage", { configurable: true, value: storage });
-  return data;
 }
 
 const skipped = parseState({
@@ -126,46 +90,113 @@ assert.equal(merged.watchCounts.vid2, 9);
 assert.equal(merged.videoTags.vid2?.source, "manual");
 console.log("ok merge unions videos, playlists, and watch counts");
 
-installMemoryStorage();
 const rich = sample(12);
-localStorage.setItem(BACKUP_KEY, JSON.stringify(rich));
-localStorage.setItem(STORAGE_KEY, JSON.stringify(hydrateState(parseState({ videos: {}, playlists: [] })!)));
-localStore.takeRestoredNotice();
-const restored = localStore.load();
-assert.ok(Object.keys(restored.videos).length >= 12, "backup library should come back");
-assert.ok(localStore.takeRestoredNotice());
-assert.ok(richness(restored) >= richness(rich));
-console.log("ok load restores a richer backup over starter storage");
-
-installMemoryStorage();
-localStorage.setItem(STORAGE_KEY, JSON.stringify(rich));
-localStore.save(hydrateState(parseState({ videos: {}, playlists: [] })!));
-const kept = parseState(JSON.parse(localStorage.getItem(STORAGE_KEY) ?? "null"));
-assert.ok(kept);
-assert.equal(Object.keys(kept.videos).length, 12);
-console.log("ok save refuses to replace a full library with starter data");
-
-installMemoryStorage();
-localStorage.setItem(STORAGE_KEY, "{not-json");
-localStore.save(hydrateState(parseState({ videos: {}, playlists: [] })!));
-assert.equal(localStorage.getItem(STORAGE_KEY), "{not-json");
-console.log("ok save keeps unreadable storage instead of writing starter data");
-
-const empty = hydrateState(parseState({ videos: {}, playlists: [], starterVersion: 0 })!);
+const emptyParsed = parseState({ videos: {}, playlists: [], starterVersion: 0 });
+assert.ok(emptyParsed);
+const empty = hydrateState(emptyParsed);
 assert.equal(Object.keys(empty.videos).length, 0);
 assert.ok(isStarterShaped(empty));
-const seeded = localStore.seedEmptyLibrary(empty);
-assert.ok(STARTER_VIDEOS.every((item) => seeded.videos[item.id]));
-console.log("ok empty libraries are not auto-seeded until sync says they are empty");
+assert.ok(!isStarterShaped(rich));
+assert.ok(isStarterShaped({ ...empty, videos: Object.fromEntries(STARTER_VIDEOS.map((v) => [v.id, v])) }));
+assert.ok(!isStarterShaped({ ...empty, videos: { ...Object.fromEntries(STARTER_VIDEOS.map((v) => [v.id, v])), extra: video("extra") } }));
+console.log("ok starter-shaped means empty or only starter videos");
 
-const starter = localStore.seedEmptyLibrary(empty);
-assert.ok(isDangerousReplace(rich, starter));
+assert.ok(isDangerousReplace(rich, empty));
 assert.ok(isDangerousReplace(sample(20), sample(5)));
 assert.equal(isDangerousReplace(sample(3), sample(2)), false);
-assert.equal(pickCanonical(starter, rich)?.playlists[0]?.id, "p1");
-assert.equal(Object.keys(pickCanonical(starter, rich)?.videos ?? {}).length, 12);
-assert.deepEqual(chooseServerLibrary(rich, starter), { state: rich, uploadCache: false });
-assert.deepEqual(chooseServerLibrary(starter, rich), { state: rich, uploadCache: true });
-assert.deepEqual(chooseServerLibrary(null, rich), { state: rich, uploadCache: true });
-assert.deepEqual(chooseServerLibrary(rich, null), { state: rich, uploadCache: false });
-console.log("ok canonical pick ignores starter data when a real library exists");
+assert.equal(isDangerousReplace(empty, rich), false);
+console.log("ok dangerous replace rejects shrinking a real library");
+
+const blocked = hydrateState({
+  ...sample(4),
+  unplayableIds: ["vid1", "vid3"],
+  currentVideoId: "vid1",
+});
+assert.deepEqual(blocked.playlists[0]?.videoIds, ["vid0", "vid2"]);
+assert.equal(blocked.currentVideoId, null);
+assert.ok(blocked.videos.vid1, "the video record itself stays in the library");
+assert.deepEqual(blocked.unplayableIds, ["vid1", "vid3"]);
+const playable = hydrateState({ ...sample(4), unplayableIds: ["vid3"], currentVideoId: "vid0" });
+assert.equal(playable.currentVideoId, "vid0");
+assert.deepEqual(playable.playlists[0]?.videoIds, ["vid0", "vid1", "vid2"]);
+console.log("ok hydrate removes unplayable videos from playlists and clears a blocked current video");
+
+const noPlaylists = hydrateState({ ...sample(2), playlists: [], activePlaylistId: null });
+assert.equal(noPlaylists.playlists.length, 1);
+assert.equal(noPlaylists.activePlaylistId, noPlaylists.playlists[0]?.id);
+const staleActive = hydrateState({ ...sample(2), activePlaylistId: "gone" });
+assert.equal(staleActive.activePlaylistId, "p1");
+const validActive = hydrateState({
+  ...sample(2),
+  playlists: [
+    { id: "p1", name: "A", videoIds: [] },
+    { id: "p2", name: "B", videoIds: [] },
+  ],
+  activePlaylistId: "p2",
+});
+assert.equal(validActive.activePlaylistId, "p2");
+console.log("ok hydrate guarantees a playlist and a valid active playlist");
+
+const creep = STARTER_VIDEOS.find((item) => item.id === "NFXZNt4oLkE");
+assert.ok(creep);
+const manual = { songIds: ["manual-song"], releaseIds: [], source: "manual" as const, confidence: "high" as const };
+const tagged = hydrateState({
+  ...sample(2),
+  videos: { ...sample(2).videos, [creep.id]: creep },
+  videoTags: {
+    vid0: manual,
+    vid1: { songIds: ["stale"], releaseIds: [], source: "auto", confidence: "low" },
+  },
+});
+assert.deepEqual(tagged.videoTags.vid0, manual, "manual tags survive");
+assert.equal(tagged.videoTags.vid1, undefined, "stale auto tags are recomputed away");
+assert.ok(tagged.videoTags[creep.id]?.songIds.length, "a matching title gets auto tags");
+console.log("ok hydrate keeps manual tags and recomputes auto tags");
+
+type FetchCall = { url: string; init?: RequestInit };
+function mockFetch(respond: (call: FetchCall) => Response | Promise<Response>): FetchCall[] {
+  const calls: FetchCall[] = [];
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const call = { url: String(input), init };
+    calls.push(call);
+    return respond(call);
+  }) as typeof fetch;
+  return calls;
+}
+const json = (body: unknown, status = 200) =>
+  new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+
+mockFetch(() => json(rich));
+assert.equal(Object.keys((await loadCanonicalLibrary()).state?.videos ?? {}).length, 12);
+mockFetch(() => json({ error: "nope" }, 500));
+assert.equal((await loadCanonicalLibrary()).state, null);
+mockFetch(() => json({ nothing: true }));
+assert.equal(await pullLibrary(), null);
+mockFetch(() => {
+  throw new Error("offline");
+});
+assert.equal((await loadCanonicalLibrary()).state, null);
+console.log("ok loadCanonicalLibrary adopts the server library and returns null when it is unavailable");
+
+const starterCalls = mockFetch(() => json({}));
+assert.deepEqual(await pushLibrary(empty), { ok: true });
+assert.equal(starterCalls.length, 0, "starter-shaped state is not uploaded");
+
+mockFetch(() => json({ kept: rich, error: "refusing to replace" }, 409));
+const refusedReal = await pushLibrary(sample(3));
+assert.ok(!refusedReal.ok);
+if (!refusedReal.ok) {
+  assert.equal(refusedReal.reason, "refusing to replace");
+  assert.equal(Object.keys(refusedReal.kept?.videos ?? {}).length, 12);
+}
+const okCalls = mockFetch(() => json({ ok: true }));
+assert.deepEqual(await pushLibrary(rich, { force: true }), { ok: true });
+assert.ok(okCalls[0]?.url.endsWith("?force=1"));
+mockFetch(() => new Response("boom", { status: 500 }));
+const failed = await pushLibrary(rich);
+assert.deepEqual(failed, { ok: false, kept: null, reason: "save failed (500)" });
+mockFetch(() => {
+  throw new Error("offline");
+});
+assert.deepEqual(await pushLibrary(rich), { ok: false, kept: null, reason: "network" });
+console.log("ok pushLibrary skips starter data and reports the server's kept library on refusal");

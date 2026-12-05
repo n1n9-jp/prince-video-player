@@ -1,7 +1,7 @@
-import { chooseServerLibrary, isDangerousReplace, isStarterShaped, parseState, richness } from "./parse";
+import { isStarterShaped, parseState } from "./parse";
 import type { AppState } from "./types";
 
-export const LIBRARY_API = "https://prince-tube.tokyo-air.workers.dev/api/library";
+const LIBRARY_API = "https://prince-tube.tokyo-air.workers.dev/api/library";
 
 export type PushResult =
   | { ok: true }
@@ -16,7 +16,6 @@ function parseBody(raw: unknown): AppState | null {
 export async function pullLibrary(): Promise<AppState | null> {
   try {
     const res = await fetch(LIBRARY_API, { headers: { accept: "application/json" } });
-    if (res.status === 404) return null;
     if (!res.ok) return null;
     return parseState(await res.json());
   } catch {
@@ -40,33 +39,17 @@ export async function pushLibrary(state: AppState, options?: { force?: boolean }
     } catch {
       payload = null;
     }
-    const kept = parseBody(payload);
     const reason =
       payload && typeof payload === "object" && "error" in payload && typeof payload.error === "string"
         ? payload.error
         : `save failed (${res.status})`;
-    if (kept && (isDangerousReplace(state, kept) || richness(kept) >= richness(state))) {
-      return { ok: false, kept, reason };
-    }
-    return { ok: false, kept, reason };
+    return { ok: false, kept: parseBody(payload), reason };
   } catch {
     return { ok: false, kept: null, reason: "network" };
   }
 }
 
-export async function loadCanonicalLibrary(cache: AppState | null): Promise<{
-  state: AppState | null;
-  source: "server" | "migrated" | "empty";
-}> {
-  const remote = await pullLibrary();
-  const choice = chooseServerLibrary(remote, cache);
-  if (choice.uploadCache && choice.state) {
-    const pushed = await pushLibrary(choice.state);
-    if (!pushed.ok && pushed.kept && !isStarterShaped(pushed.kept)) {
-      return { state: pushed.kept, source: "server" };
-    }
-    return { state: choice.state, source: "migrated" };
-  }
-  if (choice.state) return { state: choice.state, source: "server" };
-  return { state: null, source: "empty" };
+// The server copy is the only source of truth; null means it has nothing usable.
+export async function loadCanonicalLibrary(): Promise<{ state: AppState | null }> {
+  return { state: await pullLibrary() };
 }

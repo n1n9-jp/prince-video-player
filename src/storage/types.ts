@@ -31,11 +31,6 @@ export type AppState = {
   dataRev: number;
 };
 
-export type Store = {
-  load(): AppState;
-  save(state: AppState, options?: { force?: boolean }): void;
-};
-
 export function emptyState(): AppState {
   const id = crypto.randomUUID();
   return {
@@ -66,18 +61,5 @@ export function dropFromPlaylists(state: AppState, videoId: string): AppState {
       ...playlist,
       videoIds: playlist.videoIds.filter((id) => id !== videoId),
     })),
-  };
-}
-
-export function stripUnplayableFromPlaylists(state: AppState): AppState {
-  if (state.unplayableIds.length === 0) return state;
-  const blocked = new Set(state.unplayableIds);
-  return {
-    ...state,
-    playlists: state.playlists.map((playlist) => ({
-      ...playlist,
-      videoIds: playlist.videoIds.filter((id) => !blocked.has(id)),
-    })),
-    currentVideoId: state.currentVideoId && blocked.has(state.currentVideoId) ? null : state.currentVideoId,
   };
 }

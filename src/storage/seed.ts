@@ -1,4 +1,4 @@
-import type { AppState, Video } from "./types";
+import type { Video } from "./types";
 
 function thumb(id: string): string {
   return `https://i.ytimg.com/vi/${id}/mqdefault.jpg`;
@@ -36,34 +36,3 @@ export const STARTER_VIDEOS: Video[] = [
     thumbnailUrl: thumb("3ZGpnga25n8"),
   },
 ];
-
-export const STARTER_VERSION = 1;
-
-export function withStarterVideos(state: AppState): AppState {
-  const videos = { ...state.videos };
-  for (const video of STARTER_VIDEOS) {
-    videos[video.id] = videos[video.id] ?? video;
-  }
-  const seedIds = STARTER_VIDEOS.map((video) => video.id);
-  const unplayableIds = state.unplayableIds.filter((id) => !seedIds.includes(id));
-  const targetId = state.activePlaylistId ?? state.playlists[0]?.id ?? null;
-  const playlists = state.playlists.map((playlist) => {
-    if (playlist.id !== targetId) return playlist;
-    const existing = new Set(playlist.videoIds);
-    const added = seedIds.filter((id) => !existing.has(id));
-    return { ...playlist, videoIds: [...added, ...playlist.videoIds] };
-  });
-  return {
-    ...state,
-    videos,
-    playlists,
-    unplayableIds,
-    currentVideoId: state.currentVideoId ?? seedIds[0] ?? null,
-    starterVersion: STARTER_VERSION,
-  };
-}
-
-export function applyStarterIfNeeded(state: AppState): AppState {
-  if (state.starterVersion >= STARTER_VERSION) return state;
-  return withStarterVideos(state);
-}
