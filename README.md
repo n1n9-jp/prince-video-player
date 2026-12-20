@@ -185,3 +185,5 @@ npm run catalog:build
 ```
 npm run deploy
 ```
+
+キーの扱い、KV の中身の確かめ方と戻し方、デプロイ後の確認は [`docs/operations.md`](docs/operations.md) にあります。
